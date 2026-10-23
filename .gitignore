@@ -1,45 +1,7 @@
-# GoLand / IntelliJ IDEA
 .idea/
-*.iml
-
-# Local environment and secrets (keep safe example files)
 .env
 .env.*
 !.env.example
-!.env.*.example
-*.key
-
-# Go binaries and build output
 /skillsprint_back
-/skillsprint_back.exe
-/bin/
-/build/
-/dist/
-*.exe
 *.test
-*.prof
-/coverage/
-/coverage.out
-/coverage.html
-/go.work
-/go.work.sum
-
-# Local logs and temporary files
-*.log
-*.tmp
-*.swp
-*.swo
-*~
-/tmp/
-
-# Local PostgreSQL data and backups (SQL migrations and seeds stay in Git)
-/pgdata/
-/backups/
-*.dump
-*.backup
-
-# macOS / Windows
-.DS_Store
-._*
-Thumbs.db
-Desktop.ini
+coverage.out

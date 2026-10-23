@@ -3,10 +3,11 @@ package tests
 import (
 	"database/sql"
 	"net/http"
-	"skillsprint_back/internal/model"
-	"skillsprint_back/internal/router"
 
 	"github.com/gin-gonic/gin"
+
+	"skillsprint_back/internal/model"
+	"skillsprint_back/internal/router"
 )
 
 // Use the application's actual routes so tests also verify Gin registration.

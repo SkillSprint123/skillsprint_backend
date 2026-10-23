@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+project_dir="$(git rev-parse --show-toplevel)"
+cd "$project_dir"
+
+# Hooks must never open an interactive pager, including when the diff is empty.
+git --no-pager diff --cached --check
+snapshot_dir="$(mktemp -d "${TMPDIR:-/tmp}/skillsprint-commit.XXXXXX")"
+trap 'rm -rf "$snapshot_dir"' EXIT
+
+# Export the index without stashing, formatting or staging the user's files.
+git checkout-index --all --prefix="$snapshot_dir/"
+
+# Do not leak Git's repository/index environment into Go's VCS discovery.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+bash "$project_dir/scripts/check.sh" "$snapshot_dir"

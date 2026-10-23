@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"skillsprint_back/internal/database"
-	"skillsprint_back/internal/model"
-
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
+
+	"skillsprint_back/internal/database"
+	"skillsprint_back/internal/model"
 )
 
 func TestQuestionCRUDIntegration(t *testing.T) {
@@ -188,7 +188,7 @@ func newTestDatabase(t *testing.T) *sql.DB {
 	t.Cleanup(func() { _ = db.Close() })
 	err = database.Migrate(ctx, db)
 	if err == nil {
-		_, err = db.ExecContext(ctx, `INSERT INTO users(id,name,is_admin) VALUES (1,'Test',TRUE),(2,'Other',FALSE)`)
+		_, err = db.ExecContext(ctx, `INSERT INTO users(name,is_admin) VALUES ('Test',TRUE),('Other',FALSE)`)
 	}
 	if err != nil {
 		t.Fatalf("cannot create test table: %v", err)

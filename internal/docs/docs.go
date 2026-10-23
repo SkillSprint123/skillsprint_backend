@@ -2,8 +2,9 @@ package docs
 
 import (
 	_ "embed"
-	"github.com/gin-gonic/gin"
 	"net/http"
+
+	"github.com/gin-gonic/gin"
 )
 
 //go:embed openapi.json

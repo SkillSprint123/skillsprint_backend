@@ -1,127 +1,130 @@
 package handler
 
 import (
-	"database/sql"
 	"errors"
 	"log"
 	"net/http"
-	"skillsprint_back/internal/model"
-	"skillsprint_back/internal/repository"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"skillsprint_back/internal/dto"
+	"skillsprint_back/internal/httpx"
+	"skillsprint_back/internal/repository"
 )
 
-func GetQuestion(c *gin.Context, db *sql.DB) {
+func (h *Handler) GetQuestion(c *gin.Context) {
 	idText := c.Param("id")
 	id, err := strconv.ParseInt(idText, 10, 64)
 	if err != nil || id <= 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid question ID"})
+		httpx.Error(c, http.StatusBadRequest, "Invalid question ID")
 		return
 	}
-	question, err := repository.GetQuestionbyID(db, id)
+	question, err := h.Store.Question(c.Request.Context(), id)
 	if errors.Is(err, repository.ErrQuestionNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Question not found"})
+		httpx.Error(c, http.StatusNotFound, "Question not found")
 		return
 	}
 	if err != nil {
 		log.Printf("failed to get question: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		httpx.Error(c, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 	c.JSON(http.StatusOK, question)
 }
 
-func GetQuestions(c *gin.Context, db *sql.DB) {
+func (h *Handler) GetQuestions(c *gin.Context) {
 	topic := c.Query("topic")
-	questions, err := repository.GetQuestions(db, topic)
+	questions, err := h.Store.Questions(c.Request.Context(), topic)
 	if err != nil {
 		log.Printf("failed to get questions: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		httpx.Error(c, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 	c.JSON(http.StatusOK, questions)
 }
 
-func CreateQuestion(c *gin.Context, db *sql.DB) {
-	question := &model.Question{}
-	err := c.ShouldBindJSON(question)
+func (h *Handler) CreateQuestion(c *gin.Context) {
+	var input dto.QuestionRequest
+	err := c.ShouldBindJSON(&input)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Bad Request"})
+		httpx.Error(c, http.StatusBadRequest, "Bad Request")
 		return
 	}
+	question := input.Question()
 	question.Text = strings.TrimSpace(question.Text)
 	question.Topic = strings.TrimSpace(question.Topic)
 	question.Difficulty = strings.TrimSpace(question.Difficulty)
 
 	if question.Text == "" || question.Topic == "" || question.Difficulty == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Missing required fields"})
+		httpx.Error(c, http.StatusBadRequest, "Missing required fields")
 		return
 	}
-	createdQuestion, err := repository.CreateQuestion(db, question)
+	createdQuestion, err := h.Store.CreateQuestion(c.Request.Context(), &question)
 	if err != nil {
 		log.Printf("failed to create question: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		httpx.Error(c, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 	c.JSON(http.StatusCreated, createdQuestion)
 }
 
-func UpdateQuestion(c *gin.Context, db *sql.DB) {
+func (h *Handler) UpdateQuestion(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid question ID"})
+		httpx.Error(c, http.StatusBadRequest, "Invalid question ID")
 		return
 	}
 
-	question := &model.Question{}
-	err = c.ShouldBindJSON(question)
+	var input dto.QuestionRequest
+	err = c.ShouldBindJSON(&input)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Bad Request"})
+		httpx.Error(c, http.StatusBadRequest, "Bad Request")
 		return
 	}
+	question := input.Question()
 	question.Text = strings.TrimSpace(question.Text)
 	question.Topic = strings.TrimSpace(question.Topic)
 	question.Difficulty = strings.TrimSpace(question.Difficulty)
 
 	if question.Text == "" || question.Topic == "" || question.Difficulty == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Missing required fields"})
+		httpx.Error(c, http.StatusBadRequest, "Missing required fields")
 		return
 	}
-	updatedQuestion, err := repository.UpdateQuestion(db, id, question)
+	updatedQuestion, err := h.Store.UpdateQuestion(c.Request.Context(), id, &question)
 	if errors.Is(err, repository.ErrQuestionNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Question not found"})
+		httpx.Error(c, http.StatusNotFound, "Question not found")
 		return
 	}
 
 	if err != nil {
 		log.Printf("failed to update question: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		httpx.Error(c, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 	c.JSON(http.StatusOK, updatedQuestion)
 }
 
-func DeleteQuestion(c *gin.Context, db *sql.DB) {
+func (h *Handler) DeleteQuestion(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid question ID"})
+		httpx.Error(c, http.StatusBadRequest, "Invalid question ID")
 		return
 	}
 
-	err = repository.DeleteQuestion(db, id)
+	err = h.Store.DeleteQuestion(c.Request.Context(), id)
 	if errors.Is(err, repository.ErrConflict) {
-		fail(c, err)
+		httpx.Fail(c, err)
 		return
 	}
 	if errors.Is(err, repository.ErrQuestionNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Question not found"})
+		httpx.Error(c, http.StatusNotFound, "Question not found")
 		return
 	}
 	if err != nil {
 		log.Printf("failed to delete question: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		httpx.Error(c, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 	c.Status(http.StatusNoContent)

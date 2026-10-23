@@ -19,10 +19,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(736534120)`); err != nil {
+	if _, err = tx.ExecContext(ctx, lockMigrations); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`); err != nil {
+	if _, err = tx.ExecContext(ctx, createMigrationVersions); err != nil {
 		return err
 	}
 	entries, err := migrations.ReadDir("migrations")
@@ -34,7 +34,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 			continue
 		}
 		var applied bool
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=$1)`, entry.Name()).Scan(&applied); err != nil {
+		if err = tx.QueryRowContext(ctx, isMigrationApplied, entry.Name()).Scan(&applied); err != nil {
 			return err
 		}
 		if applied {
@@ -47,7 +47,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		if _, err = tx.ExecContext(ctx, string(source)); err != nil {
 			return fmt.Errorf("migration %s: %w", entry.Name(), err)
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations(version) VALUES($1)`, entry.Name()); err != nil {
+		if _, err = tx.ExecContext(ctx, recordMigration, entry.Name()); err != nil {
 			return err
 		}
 	}

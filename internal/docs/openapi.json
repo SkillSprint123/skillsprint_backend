@@ -3,7 +3,7 @@
   "info": {
     "title": "SkillSprint API",
     "version": "1.0.0",
-    "description": "Go + Gin + PostgreSQL. Все /api запросы требуют Authorization: Bearer <token>. Токен создаётся локальной командой администратора; это API-токен, не JWT. Пользователь определяется только сервером. Для локального Swagger допустим явно включённый DEV_USER_ID. JSON: snake_case. Тела до 1 МиБ. Персональные ресурсы изолированы по пользователю."
+    "description": "Go + Gin + PostgreSQL. Все /api запросы требуют Authorization: Bearer TOKEN. Токен создаётся локальной командой администратора; это API-токен, не JWT. Пользователь определяется только сервером. Для локального Swagger допустим явно включённый DEV_USER_ID. JSON: snake_case. Тела до 1 МиБ. Персональные ресурсы изолированы по пользователю."
   },
   "servers": [
     {
