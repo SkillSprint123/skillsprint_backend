@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Generate the embedded, dependency-free OpenAPI 3.0 contract. Run from any cwd."""
+import json
+from pathlib import Path
+
+schemas = {}
+def ref(name): return {'$ref': '#/components/schemas/' + name}
+def nullable(schema):
+    if '$ref' in schema: return {'allOf': [schema], 'nullable': True}
+    return dict(schema, nullable=True)
+def arr(schema): return {'type': 'array', 'items': schema}
+def obj(name, props, required=None, **extra):
+    schemas[name] = dict(type='object', properties=props, required=list(props) if required is None else required, **extra)
+    return ref(name)
+def string(**kw): return dict(type='string', **kw)
+def integer(**kw): return dict(type='integer', **kw)
+num = {'type': 'number', 'format': 'double'}
+bool_ = {'type': 'boolean'}
+id_ = integer(format='int64', minimum=1)
+date = string(format='date')
+datetime = string(format='date-time')
+role = string(enum=['frontend', 'backend', 'fullstack'])
+level = string(enum=['junior', 'middle', 'senior'])
+mode = string(enum=['demo', 'gigachat'])
+status = string(enum=['active', 'completed'])
+kind = string(enum=['theory', 'practice', 'interview'])
+obj('Error', {'error': string()})
+obj('Health', {'status': string(enum=['ok', 'unavailable'])})
+obj('User', {'id': id_, 'name': string(), 'headline': string(), 'timezone': string(example='Europe/Moscow'), 'is_admin': bool_})
+question_input = {'text': string(minLength=1), 'topic': string(minLength=1), 'difficulty': string(minLength=1, example='1')}
+obj('QuestionInput', question_input, additionalProperties=False)
+obj('Question', dict(id=id_, **question_input))
+obj('QuestionOption', {'id': id_, 'question_id': id_, 'text': string(), 'position': integer(minimum=1)})
+obj('CheckAnswerInput', {'option_id': id_, 'session_id': id_}, ['option_id'], additionalProperties=False,
+    description='session_id связывает ответ с тренировкой. Точный повтор возвращает прежний результат; другой вариант для отвеченного вопроса — 409. Без session_id каждый вызов считается новой попыткой.')
+obj('CheckAnswerResult', {'is_correct': bool_})
+obj('AnswerStats', {'total_attempts': integer(minimum=0), 'correct_attempts': integer(minimum=0)})
+goal_input = {'role': role, 'current_level': level, 'target_level': level, 'interview_date': date, 'daily_minutes': integer(minimum=5, maximum=480)}
+obj('GoalInput', goal_input, additionalProperties=False, description='Дата не раньше сегодняшней в часовом поясе пользователя; target_level не ниже current_level.')
+obj('Goal', dict(goal_input, updated_at=datetime, days_until_interview=integer()))
+obj('PlanTask', {'id': id_, 'topic': string(), 'title': string(), 'kind': string(enum=['theory', 'practice']), 'estimated_minutes': integer(minimum=1), 'scheduled_date': date, 'completed': bool_, 'completed_at': nullable(datetime)})
+obj('PlanTopic', {'topic': string(), 'total_tasks': integer(), 'completed_tasks': integer(), 'progress_percent': num})
+obj('Plan', {'goal': nullable(ref('Goal')), 'topics': arr(ref('PlanTopic')), 'tasks': arr(ref('PlanTask')), 'today': arr(ref('PlanTask')), 'total_tasks': integer(), 'completed_tasks': integer(), 'progress_percent': num}, description='today включает сегодняшние задания и незавершённые просроченные задания. Без цели возвращаются пустые массивы и goal:null.')
+obj('TaskUpdate', {'completed': bool_}, additionalProperties=False)
+obj('PracticeStart', {'topic': string(maxLength=100, example='JavaScript'), 'difficulty': string(maxLength=30, example='1'), 'count': integer(minimum=1, maximum=20, default=3)}, [], additionalProperties=False)
+obj('PracticeQuestion', dict(schemas['Question']['properties'], position=integer(minimum=1), options=arr(ref('QuestionOption')), answered=bool_, selected_option_id=nullable(id_), is_correct=nullable(bool_)))
+obj('PracticeSession', {'id': id_, 'status': status, 'started_at': datetime, 'completed_at': nullable(datetime), 'total_questions': integer(), 'answered_questions': integer(), 'correct_answers': integer(), 'current_position': integer(minimum=0), 'questions': arr(ref('PracticeQuestion'))}, description='Вопросы идут по position; current_position=0 после завершения. Сначала выбираются вопросы с меньшим числом попыток. Если вопросов меньше count, возвращается доступное количество.')
+obj('InterviewStart', {'mode': mode}, [], additionalProperties=False)
+obj('InterviewQuestion', {'id': id_, 'position': integer(minimum=1), 'text': string(), 'answer': nullable(string()), 'feedback': nullable(string()), 'score': nullable(integer(minimum=0, maximum=100)), 'answered_at': nullable(datetime)})
+obj('InterviewSession', {'id': id_, 'role': role, 'current_level': level, 'target_level': level, 'mode': mode, 'status': status, 'started_at': datetime, 'completed_at': nullable(datetime), 'total_questions': integer(), 'answered_questions': integer(), 'current_position': integer(minimum=0), 'average_score': nullable(num), 'questions': arr(ref('InterviewQuestion'))}, description='Ровно три вопроса. В demo ответы сохраняются, но score и average_score остаются null: настоящая AI-оценка не имитируется.')
+obj('InterviewAnswer', {'question_id': id_, 'answer': string(minLength=1, maxLength=10000)}, additionalProperties=False)
+obj('StudyStart', {'kind': kind}, additionalProperties=False)
+obj('StudyReport', {'sequence': integer(minimum=1), 'active_seconds': integer(minimum=0, maximum=300), 'completed': bool_}, ['sequence', 'active_seconds'], additionalProperties=False, description='Приращение активного времени, а не накопленный итог. sequence начинается с 1 и растёт на 1. 0 секунд допускается только при completed:true. Точный повтор не добавляет время. Нельзя заявить больше прошедшего времени или учитывать перекрывающиеся таймеры.')
+obj('StudySession', {'id': id_, 'kind': kind, 'started_at': datetime, 'active_seconds': integer(minimum=0), 'last_sequence': integer(minimum=0), 'completed_at': nullable(datetime)})
+obj('ProgressSummary', {'total_attempts': integer(), 'correct_attempts': integer(), 'questions_completed': integer(), 'accuracy_percent': num, 'study_seconds': integer(), 'streak_days': integer()}, description='За всё время: questions_completed — число разных вопросов с попытками; accuracy_percent = correct_attempts / total_attempts * 100, при 0 попыток — 0. study_seconds — подтверждённое активное время. Серия дней сохраняется, если последняя активность была вчера.')
+obj('DailyActivity', {'date': date, 'attempts': integer(), 'correct_attempts': integer(), 'study_seconds': integer(), 'active': bool_})
+obj('TopicProgress', {'topic': string(), 'attempts': integer(), 'correct_attempts': integer(), 'accuracy_percent': num}, description='Точность ответов по теме за всё время. Не является психологической оценкой уверенности.')
+obj('Progress', {'from': date, 'to': date, 'timezone': string(), 'summary': ref('ProgressSummary'), 'days': arr(ref('DailyActivity')), 'topics': arr(ref('TopicProgress')), 'next_focus': nullable(ref('PlanTask')), 'last_practice': nullable(ref('PracticeSession'))}, description='from/to ограничивают массив days; summary и topics за всё время. Дни без активности включены с нулями. Активность: попытка ответа, ответ интервью, отметка задания или положительный отчёт активного времени. Отчёт времени относится к локальному дню его получения.')
+obj('Overview', {'user': ref('User'), 'plan': ref('Plan'), 'progress': ref('Progress')})
+
+paths = {}
+error_responses = {str(s): {'description': desc, 'content': {'application/json': {'schema': ref('Error')}}} for s, desc in [(400,'Некорректные параметры или JSON'),(401,'Требуется Bearer-токен'),(403,'Недостаточно прав'),(404,'Ресурс не найден или принадлежит другому пользователю'),(409,'Конфликт состояния или повтор с другими данными'),(500,'Ошибка сервера'),(503,'AI-провайдер недоступен'),(504,'Истёк срок выполнения запроса')]}
+def param(name, schema, location='query', required=False, description=''):
+    return dict(name=name, **{'in': location}, required=required, schema=schema, description=description)
+def op(path, method, tag, operation_id, summary, response=None, body=None, status_code=200, params=(), description='', errors=(400,401,404,409,500,504), public=False):
+    responses = {str(status_code): {'description': 'Успешно'}}
+    if response is not None: responses[str(status_code)]['content'] = {'application/json': {'schema': response}}
+    responses.update({str(s): error_responses[str(s)] for s in errors})
+    operation = dict(tags=[tag], operationId=operation_id, summary=summary, description=description, responses=responses)
+    parameters = list(params)
+    if '{id}' in path: parameters.insert(0, param('id',id_,'path',True))
+    if parameters: operation['parameters'] = parameters
+    if body is not None: operation['requestBody'] = {'required': True, 'content': {'application/json': {'schema': ref(body)}}}
+    if public: operation['security'] = []
+    paths.setdefault(path, {})[method] = operation
+
+op('/health','get','System','health','Проверить доступность PostgreSQL',ref('Health'),errors=(),public=True)
+paths['/health']['get']['responses']['503']={'description':'База данных недоступна','content':{'application/json':{'schema':ref('Health')}}}
+op('/api/me','get','Profile','getMe','Текущий пользователь',ref('User'),errors=(401,500,504))
+op('/api/questions','get','Questions','listQuestions','Список вопросов',arr(ref('Question')),params=[param('topic',string(),description='Точное совпадение темы; без параметра — все вопросы')],errors=(401,500,504))
+op('/api/questions','post','Questions','createQuestion','Создать вопрос (администратор)',ref('Question'),body='QuestionInput',status_code=201,errors=(400,401,403,500,504))
+op('/api/questions/{id}','get','Questions','getQuestion','Получить вопрос',ref('Question'))
+op('/api/questions/{id}','put','Questions','updateQuestion','Полностью обновить вопрос (администратор)',ref('Question'),body='QuestionInput',errors=(400,401,403,404,500,504))
+op('/api/questions/{id}','delete','Questions','deleteQuestion','Удалить вопрос (администратор)',status_code=204,errors=(400,401,403,404,409,500,504),description='Вопрос с историей ответов или связанный с тренировкой удалить нельзя: 409. Варианты неиспользованного вопроса удаляются каскадно.')
+op('/api/questions/{id}/options','get','Questions','getOptions','Получить варианты ответа',arr(ref('QuestionOption')))
+op('/api/questions/{id}/check','post','Practice','checkAnswer','Проверить и сохранить ответ',ref('CheckAnswerResult'),body='CheckAnswerInput')
+op('/api/questions/answer-stats','get','Progress','answerStats','Счётчики попыток текущего пользователя',ref('AnswerStats'),errors=(401,500,504))
+op('/api/goal','get','Goal','getGoal','Получить текущую цель',ref('Goal'))
+op('/api/goal','put','Goal','saveGoal','Создать или обновить текущую цель',ref('Goal'),body='GoalInput',description='Создаёт шаблонный учебный план. Смена роли заменяет задания и их отметки; прочие изменения сохраняют существующие задания и отметки. Это локальные шаблоны, а не AI-генерация.')
+op('/api/plan','get','Plan','getPlan','План, темы и задания на сегодня',ref('Plan'))
+op('/api/plan/tasks/{id}','patch','Plan','updateTask','Изменить отметку выполнения задания',ref('PlanTask'),body='TaskUpdate')
+op('/api/practice-sessions','post','Practice','startPractice','Начать тренировку',ref('PracticeSession'),body='PracticeStart',status_code=201)
+op('/api/practice-sessions/{id}','get','Practice','getPractice','Восстановить тренировку и её результат',ref('PracticeSession'))
+op('/api/interview-sessions','post','Interview','startInterview','Начать интервью по сохранённой цели',ref('InterviewSession'),body='InterviewStart',status_code=201,errors=(400,401,409,500,503,504),description='По умолчанию используется INTERVIEW_MODE сервера (demo, если не задан). Для gigachat необходим настроенный серверный ключ. При отсутствии цели — 409.')
+op('/api/interview-sessions/{id}','get','Interview','getInterview','Восстановить интервью и результат',ref('InterviewSession'))
+op('/api/interview-sessions/{id}/answers','post','Interview','answerInterview','Ответить на текущий вопрос интервью',ref('InterviewSession'),body='InterviewAnswer',errors=(400,401,404,409,500,503,504),description='Строго по порядку. Точный повтор ответа возвращает текущее состояние; замена уже принятого ответа — 409. Ошибка провайдера не сохраняет ответ и не продвигает сессию.')
+op('/api/study-sessions','post','Activity','startStudy','Начать учёт активного времени',ref('StudySession'),body='StudyStart',status_code=201)
+op('/api/study-sessions/{id}','patch','Activity','reportStudy','Добавить активные секунды или завершить учёт',ref('StudySession'),body='StudyReport')
+period=[param('from',date,description='Начало включительно; по умолчанию сегодня минус 6 дней'),param('to',date,description='Конец включительно; по умолчанию сегодня. Часовой пояс пользователя, максимум 366 дней, без будущих дат.')]
+op('/api/progress','get','Progress','getProgress','Прогресс, активность по дням и темам',ref('Progress'),params=period)
+op('/api/overview','get','Overview','getOverview','Все данные экрана обзора одним запросом',ref('Overview'),params=period)
+
+spec = {'openapi':'3.0.3','info':{'title':'SkillSprint API','version':'1.0.0','description':'Go + Gin + PostgreSQL. Все /api запросы требуют Authorization: Bearer <token>. Токен создаётся локальной командой администратора; это API-токен, не JWT. Пользователь определяется только сервером. Для локального Swagger допустим явно включённый DEV_USER_ID. JSON: snake_case. Тела до 1 МиБ. Персональные ресурсы изолированы по пользователю.'},'servers':[{'url':'/','description':'Текущий сервер'}],'tags':[{'name':name} for name in ['Profile','Goal','Plan','Questions','Practice','Interview','Activity','Progress','Overview','System']],'security':[{'bearerAuth':[]}],'paths':paths,'components':{'securitySchemes':{'bearerAuth':{'type':'http','scheme':'bearer','bearerFormat':'opaque API token'}},'schemas':schemas}}
+output=Path(__file__).resolve().parents[1]/'internal/docs/openapi.json'
+output.write_text(json.dumps(spec,ensure_ascii=False,indent=2)+'\n')
+print(f'{len(paths)} paths, {sum(len(p) for p in paths.values())} operations -> {output}')
