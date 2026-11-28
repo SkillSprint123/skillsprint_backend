@@ -26,7 +26,11 @@ status = string(enum=['active', 'completed'])
 kind = string(enum=['theory', 'practice', 'interview'])
 obj('Error', {'error': string()})
 obj('Health', {'status': string(enum=['ok', 'unavailable'])})
-obj('User', {'id': id_, 'name': string(), 'headline': string(), 'timezone': string(example='Europe/Moscow'), 'is_admin': bool_})
+obj('User', {'id': id_, 'name': string(), 'headline': string(), 'timezone': string(example='Europe/Moscow'), 'is_admin': bool_, 'email': string(format='email')}, ['id', 'name', 'headline', 'timezone', 'is_admin'])
+credentials = {'email': string(format='email'), 'password': string(format='password', description='Для регистрации от 8 символов и до 72 байт UTF-8.')}
+obj('LoginInput', credentials, additionalProperties=False)
+obj('RegisterInput', dict(credentials, display_name=string(maxLength=100)), ['email', 'password'], additionalProperties=False)
+obj('AccountSession', {'user': ref('User'), 'session_token': string(pattern='^[a-f0-9]{64}$'), 'expires_in': integer(minimum=1)}, description='Срок в expires_in указан в секундах. Express сохраняет идентификатор сессии в HttpOnly cookie.')
 question_input = {'text': string(minLength=1), 'topic': string(minLength=1), 'difficulty': string(minLength=1, example='1')}
 obj('QuestionInput', question_input, additionalProperties=False)
 obj('Question', dict(id=id_, **question_input))
@@ -59,7 +63,7 @@ obj('Progress', {'from': date, 'to': date, 'timezone': string(), 'summary': ref(
 obj('Overview', {'user': ref('User'), 'plan': ref('Plan'), 'progress': ref('Progress')})
 
 paths = {}
-error_responses = {str(s): {'description': desc, 'content': {'application/json': {'schema': ref('Error')}}} for s, desc in [(400,'Некорректные параметры или JSON'),(401,'Требуется Bearer-токен'),(403,'Недостаточно прав'),(404,'Ресурс не найден или принадлежит другому пользователю'),(409,'Конфликт состояния или повтор с другими данными'),(500,'Ошибка сервера'),(503,'AI-провайдер недоступен'),(504,'Истёк срок выполнения запроса')]}
+error_responses = {str(s): {'description': desc, 'content': {'application/json': {'schema': ref('Error')}}} for s, desc in [(400,'Некорректные параметры или JSON'),(401,'Неверные учётные данные или истекла сессия'),(403,'Недостаточно прав'),(404,'Ресурс не найден или принадлежит другому пользователю'),(409,'Конфликт состояния или повтор с другими данными'),(500,'Ошибка сервера'),(503,'AI-провайдер недоступен'),(504,'Истёк срок выполнения запроса')]}
 def param(name, schema, location='query', required=False, description=''):
     return dict(name=name, **{'in': location}, required=required, schema=schema, description=description)
 def op(path, method, tag, operation_id, summary, response=None, body=None, status_code=200, params=(), description='', errors=(400,401,404,409,500,504), public=False):
@@ -76,6 +80,11 @@ def op(path, method, tag, operation_id, summary, response=None, body=None, statu
 
 op('/health','get','System','health','Проверить доступность PostgreSQL',ref('Health'),errors=(),public=True)
 paths['/health']['get']['responses']['503']={'description':'База данных недоступна','content':{'application/json':{'schema':ref('Health')}}}
+op('/api/auth/register','post','Auth','registerAccount','Создать аккаунт и сессию',ref('AccountSession'),body='RegisterInput',status_code=201,errors=(400,409,500,504),public=True)
+paths['/api/auth/register']['post']['responses']['409'] = dict(error_responses['409'], description='Почта уже зарегистрирована')
+op('/api/auth/login','post','Auth','loginAccount','Войти по почте и паролю',ref('AccountSession'),body='LoginInput',errors=(400,401,500,504),public=True)
+op('/api/auth/session','delete','Auth','logoutAccount','Отозвать текущую сессию',status_code=204,errors=(500,504),description='Возвращает 204 и при отсутствии действующей сессии. API-токены не отзываются.')
+paths['/api/auth/session']['delete']['security'] = [{'sessionAuth': []}, {}]
 op('/api/me','get','Profile','getMe','Текущий пользователь',ref('User'),errors=(401,500,504))
 op('/api/questions','get','Questions','listQuestions','Список вопросов',arr(ref('Question')),params=[param('topic',string(),description='Точное совпадение темы; без параметра — все вопросы')],errors=(401,500,504))
 op('/api/questions','post','Questions','createQuestion','Создать вопрос (администратор)',ref('Question'),body='QuestionInput',status_code=201,errors=(400,401,403,500,504))
@@ -92,6 +101,7 @@ op('/api/plan/tasks/{id}','patch','Plan','updateTask','Изменить отме
 op('/api/practice-sessions','post','Practice','startPractice','Начать тренировку',ref('PracticeSession'),body='PracticeStart',status_code=201)
 op('/api/practice-sessions/{id}','get','Practice','getPractice','Восстановить тренировку и её результат',ref('PracticeSession'))
 op('/api/interview-sessions','post','Interview','startInterview','Начать интервью по сохранённой цели',ref('InterviewSession'),body='InterviewStart',status_code=201,errors=(400,401,409,500,503,504),description='По умолчанию используется INTERVIEW_MODE сервера (demo, если не задан). Для gigachat необходим настроенный серверный ключ. При отсутствии цели — 409.')
+op('/api/interview-sessions/latest','get','Interview','getLatestInterview','Восстановить последнее интервью текущего пользователя',ref('InterviewSession'),errors=(401,404,500,504),description='Возвращает последнее начатое интервью, активное или завершённое. Если интервью ещё не было, возвращает 404.')
 op('/api/interview-sessions/{id}','get','Interview','getInterview','Восстановить интервью и результат',ref('InterviewSession'))
 op('/api/interview-sessions/{id}/answers','post','Interview','answerInterview','Ответить на текущий вопрос интервью',ref('InterviewSession'),body='InterviewAnswer',errors=(400,401,404,409,500,503,504),description='Строго по порядку. Точный повтор ответа возвращает текущее состояние; замена уже принятого ответа — 409. Ошибка провайдера не сохраняет ответ и не продвигает сессию.')
 op('/api/study-sessions','post','Activity','startStudy','Начать учёт активного времени',ref('StudySession'),body='StudyStart',status_code=201)
@@ -100,7 +110,7 @@ period=[param('from',date,description='Начало включительно; п
 op('/api/progress','get','Progress','getProgress','Прогресс, активность по дням и темам',ref('Progress'),params=period)
 op('/api/overview','get','Overview','getOverview','Все данные экрана обзора одним запросом',ref('Overview'),params=period)
 
-spec = {'openapi':'3.0.3','info':{'title':'SkillSprint API','version':'1.0.0','description':'Go + Gin + PostgreSQL. Все /api запросы требуют Authorization: Bearer TOKEN. Токен создаётся локальной командой администратора; это API-токен, не JWT. Пользователь определяется только сервером. Для локального Swagger допустим явно включённый DEV_USER_ID. JSON: snake_case. Тела до 1 МиБ. Персональные ресурсы изолированы по пользователю.'},'servers':[{'url':'/','description':'Текущий сервер'}],'tags':[{'name':name} for name in ['Profile','Goal','Plan','Questions','Practice','Interview','Activity','Progress','Overview','System']],'security':[{'bearerAuth':[]}],'paths':paths,'components':{'securitySchemes':{'bearerAuth':{'type':'http','scheme':'bearer','bearerFormat':'opaque API token'}},'schemas':schemas}}
+spec = {'openapi':'3.0.3','info':{'title':'SkillSprint API','version':'1.0.0','description':'Go + Gin + PostgreSQL. Защищённые запросы требуют Authorization: Bearer TOKEN для CLI или Authorization: Session TOKEN для сессий. Express передаёт сессию из HttpOnly cookie. Для локальной разработки допустим явно включённый DEV_USER_ID. JSON: snake_case. Тела до 1 МиБ. Персональные ресурсы изолированы по пользователю.'},'servers':[{'url':'/','description':'Текущий сервер'}],'tags':[{'name':name} for name in ['Auth','Profile','Goal','Plan','Questions','Practice','Interview','Activity','Progress','Overview','System']],'security':[{'bearerAuth':[]},{'sessionAuth':[]}],'paths':paths,'components':{'securitySchemes':{'bearerAuth':{'type':'http','scheme':'bearer','bearerFormat':'opaque API token'},'sessionAuth':{'type':'apiKey','in':'header','name':'Authorization','description':'Введи Session TOKEN целиком.'}},'schemas':schemas}}
 output=Path(__file__).resolve().parents[1]/'internal/docs/openapi.json'
 output.write_text(json.dumps(spec,ensure_ascii=False,indent=2)+'\n')
 print(f'{len(paths)} paths, {sum(len(p) for p in paths.values())} operations -> {output}')

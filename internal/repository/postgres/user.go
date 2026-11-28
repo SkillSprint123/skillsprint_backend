@@ -14,9 +14,9 @@ func (s Store) User(ctx context.Context, id int64, token string) (model.User, er
 	var u model.User
 	var err error
 	if token != "" {
-		err = s.DB.QueryRowContext(ctx, query.UserByToken, auth.TokenHash(token)).Scan(&u.ID, &u.Name, &u.Headline, &u.Timezone, &u.IsAdmin)
+		err = s.DB.QueryRowContext(ctx, query.UserByToken, auth.TokenHash(token)).Scan(&u.ID, &u.Name, &u.Headline, &u.Timezone, &u.IsAdmin, &u.Email)
 	} else {
-		err = s.DB.QueryRowContext(ctx, query.UserByID, id).Scan(&u.ID, &u.Name, &u.Headline, &u.Timezone, &u.IsAdmin)
+		err = s.DB.QueryRowContext(ctx, query.UserByID, id).Scan(&u.ID, &u.Name, &u.Headline, &u.Timezone, &u.IsAdmin, &u.Email)
 	}
 	return u, normalizeError(err)
 }

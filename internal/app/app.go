@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -11,9 +12,11 @@ import (
 	"github.com/gin-gonic/gin"
 	_ "github.com/jackc/pgx/v5/stdlib"
 
+	"skillsprint_back/internal/auth"
 	"skillsprint_back/internal/config"
 	"skillsprint_back/internal/database"
 	"skillsprint_back/internal/interview"
+	"skillsprint_back/internal/repository"
 	"skillsprint_back/internal/repository/postgres"
 	"skillsprint_back/internal/router"
 )
@@ -41,6 +44,30 @@ func Run(ctx context.Context, cfg config.Config, options Options) error {
 		}
 	}
 	store := postgres.Store{DB: db}
+	if options.BindEmail != "" {
+		if cfg.BootstrapToken == "" {
+			return fmt.Errorf("set SKILLSPRINT_BOOTSTRAP_TOKEN to the existing user's API token")
+		}
+		email, err := auth.NormalizeEmail(options.BindEmail)
+		if err != nil {
+			return err
+		}
+		hash, err := auth.HashPassword(options.AccountPassword)
+		if err != nil {
+			return fmt.Errorf("SKILLSPRINT_ACCOUNT_PASSWORD: %w", err)
+		}
+		id, err := store.BindAccountEmail(startupCtx, cfg.BootstrapToken, email, hash)
+		switch {
+		case errors.Is(err, repository.ErrNotFound):
+			return fmt.Errorf("API token does not identify a user without an email")
+		case errors.Is(err, repository.ErrConflict):
+			return fmt.Errorf("email is already registered")
+		case err != nil:
+			return err
+		}
+		log.Printf("Email bound to user: id=%d", id)
+		return nil
+	}
 	if options.CreateUser != "" {
 		if len(cfg.BootstrapToken) < 32 {
 			return fmt.Errorf("SKILLSPRINT_BOOTSTRAP_TOKEN must contain at least 32 characters")

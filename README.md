@@ -14,19 +14,32 @@ AI-интервью и прогресс. Go 1.27, Gin, PostgreSQL 16+, `database
 Создай пустую базу `skillsprint` через GoLand или PostgreSQL. Затем из корня проекта:
 
 ```sh
-export DATABASE_URL='postgres://postgres:YOUR_PASSWORD@localhost:5432/skillsprint?sslmode=disable'
-export SKILLSPRINT_BOOTSTRAP_TOKEN="$(openssl rand -hex 32)"
-go run . --seed-demo --create-user 'Александр' --admin
+cp .env.example .env
+```
+
+В `.env` укажи своего пользователя и пароль PostgreSQL в `DATABASE_URL`.
+Если `.env` уже есть, редактируй его без повторного копирования. После этого:
+
+```sh
 go run .
 ```
 
-Первая команда создаёт схему, добавляет 14 демонстрационных вопросов с вариантами
+Для входа из корня SkillSprint укажи `GO_API_URL=http://127.0.0.1:8080` в настройках
+фронтенда и зарегистрируйся через форму. Для демо-вопросов и доступа к Swagger из
+другого терминала создай тестового администратора:
+
+```sh
+export SKILLSPRINT_BOOTSTRAP_TOKEN="$(openssl rand -hex 32)"
+go run . --seed-demo --create-user 'Александр' --admin
+```
+
+Команда с `--seed-demo` создаёт схему, добавляет 14 демонстрационных вопросов с вариантами
 и создаёт пользователя. Она завершится после вывода ID пользователя. Повторный
 запуск с тем же токеном не создаёт нового пользователя и не меняет его права.
 Сам токен не выводится сервером и хранится в БД только как SHA-256.
 
 **Swagger:** [http://localhost:8080/swagger/index.html](http://localhost:8080/swagger/index.html).
-В `Authorize` вставь значение `SKILLSPRINT_BOOTSTRAP_TOKEN` без слова `Bearer`.
+В `Authorize` выбери `bearerAuth` и вставь значение `SKILLSPRINT_BOOTSTRAP_TOKEN` без слова `Bearer`.
 Посмотреть свой локальный токен можно командой `printf '%s\n' "$SKILLSPRINT_BOOTSTRAP_TOKEN"`.
 Swagger UI загружает CSS/JS с закреплённой версии CDN; JSON-спецификация встроена в бинарник
 и доступна без интернета на `/swagger/openapi.json`. Токен UI не сохраняет между перезагрузками.
@@ -34,40 +47,118 @@ Swagger UI загружает CSS/JS с закреплённой версии CD
 Сервер слушает `127.0.0.1:8080`. Проверка БД: `GET /health`.
 Миграции автоматически применяются при старте; запросы API не заполняют БД демо-данными.
 
-Для GoLand задай `DATABASE_URL` в Environment variables конфигурации запуска.
-`.env.example` — образец переменных; приложение само `.env` не читает.
+Приложение автоматически читает `.env` из рабочей директории; файл необязателен,
+если настройки переданы через окружение. Переменные окружения имеют приоритет над `.env`.
+Для GoLand укажи корень проекта в Working directory либо задай `DATABASE_URL`
+в Environment variables конфигурации запуска. `.env` исключён из Git;
+`.env.example` — образец без настоящих паролей.
+
+## Запуск на сервере в Docker
+
+На сервере с Docker и Compose открой корень репозитория и создай файл настроек.
+
+```sh
+cp -n .env.docker.example .env.docker
+chmod 600 .env.docker
+openssl rand -hex 32
+```
+
+Вставь сгенерированный пароль в `POSTGRES_PASSWORD` в `.env.docker`. Используй
+шестнадцатеричный пароль, как в примере, чтобы он корректно попадал в адрес БД.
+Для существующего Docker-тома сохрани пароль, с которым PostgreSQL был инициализирован.
+
+```sh
+docker compose --env-file .env.docker up -d --build --wait
+curl -fsS http://127.0.0.1:8080/health
+```
+
+Передавай `--env-file .env.docker` в каждой команде Compose, включая `ps` и `logs`.
+По умолчанию Compose загружает `.env`, поэтому без этого флага может появиться
+ошибка `POSTGRES_PASSWORD is missing a value`. Команда
+`docker compose --env-file .env.docker config --quiet` проверяет конфигурацию без вывода пароля.
+
+Compose запускает Go API и PostgreSQL 16. API публикуется только на loopback сервера,
+а PostgreSQL доступен в сети Compose. Данные находятся в томе `postgres_data` и сохраняются
+при пересоздании контейнеров. Go применяет миграции при старте. Если порт 8080 занят,
+задай `API_PORT` в `.env.docker` и используй этот порт в проверке и в `GO_API_URL`.
+
+Чтобы заполнить тренажёр демо-вопросами, отдельно выполни
+`docker compose --env-file .env.docker run --rm api --migrate-only --seed-demo`.
+Для диагностики используй `docker compose --env-file .env.docker logs -f api`.
+
+Если Express запущен на том же сервере вне Docker, задай в его окружении
+`GO_API_URL=http://127.0.0.1:8080`. Если Express тоже в Docker и подключён к сети
+этого Compose-проекта, используй `GO_API_URL=http://api:8080`.
+Если Express на другой машине, настрой HTTPS-прокси до Go API и укажи в Express
+адрес вида `GO_API_URL=https://api.example.com`.
+Значение должно содержать только схему, хост и, при необходимости, порт.
+Браузер обращается к `/api/go` на том же домене. Маршрут должен обслуживаться
+Express корня. Для внешнего адреса используй HTTPS. После запуска корня открой
+`/skillsprint/register` и создай аккаунт по почте и паролю.
+
+Для GigaChat заполни `INTERVIEW_MODE=gigachat` и `GIGACHAT_CREDENTIALS` в `.env.docker`.
+Если нужен дополнительный центр сертификации, смонтируй PEM в контейнер API
+в режиме только чтения через Compose и задай путь внутри контейнера в `GIGACHAT_CA_FILE`.
+
+Dockerfile можно использовать отдельно с уже работающей БД. Передай контейнеру
+`DATABASE_URL` с адресом PostgreSQL, доступным из контейнера.
 
 ## Авторизация и интеграция с frontend
 
-Все `/api/*` требуют `Authorization: Bearer <token>`; `/health` и Swagger публичные.
-Пользователь определяется по токену, а не по `user_id` из браузера. Чужие персональные
-ресурсы возвращают 404. Запись вопросов разрешена только администратору.
-Профиль корня (`mount`-контекст `user`) сам по себе не подтверждает авторизацию.
+Для входа из корня SkillSprint укажи `GO_API_URL=http://127.0.0.1:8080` в окружении
+Express. Регистрация сразу открывает сессию. Почта хранится в нижнем регистре,
+пароль хешируется bcrypt и должен содержать от 8 символов до 72 байт в UTF-8.
+Миграция `003_account_auth.sql` добавляет почту, хеш пароля и таблицу сессий.
 
-Это минимальная серверная авторизация API-токенами. Публичные регистрация, парольный
-вход и Free/Pro-биллинг в макете не определены и здесь не добавлены. Для интеграции
-с авторизацией корня можно передать доверенный middleware в `router.Config.Authenticate`:
-он обязан проверить учётные данные и установить `model.User` через `httpx.SetUser(c, user)`.
-Нельзя передавать идентификатор пользователя из браузера как доказательство входа.
+Express хранит идентификатор в `HttpOnly` cookie с `SameSite=Strict` и отправляет Go
+`Authorization: Session <идентификатор>`. Сессия действует 7 дней. При перезагрузке
+корень запрашивает `GET /api/go/me`. Выход удаляет сессию из PostgreSQL и очищает
+cookie. Все персональные запросы выполняются от имени пользователя, определённого
+сервером. При запросе чужого ресурса API возвращает 404.
 
-Для дополнительного пользователя с отдельными данными:
+### Swagger, CLI и привязка почты
+
+`/health` и Swagger доступны без входа. Для защищённых операций в Swagger и
+прямых запросах используй `Authorization: Bearer <token>`. Создать аккаунт с
+CLI-токеном можно так:
 
 ```sh
 export SKILLSPRINT_BOOTSTRAP_TOKEN="$(openssl rand -hex 32)"
 go run . --create-user 'Второй пользователь'
 ```
 
-Токен выдаётся пользователю по защищённому каналу. Отозвать его можно удалением
-соответствующей строки `api_tokens` через SQL. Общий административный токен не встраивается
-в frontend-сборку. Эти токены не являются JWT и пока не имеют срока истечения.
+Для записи вопросов нужен пользователь, созданный с `--admin`. Чтобы входить по
+почте в аккаунт, созданный через CLI, передай его действующий токен в
+`SKILLSPRINT_BOOTSTRAP_TOKEN` и привяжи свободный адрес. Пароль можно ввести
+скрыто в терминале:
+
+```sh
+printf 'Пароль для входа: '
+read -rs SKILLSPRINT_ACCOUNT_PASSWORD
+printf '\n'
+export SKILLSPRINT_ACCOUNT_PASSWORD
+go run . --bind-email 'user@example.com'
+unset SKILLSPRINT_ACCOUNT_PASSWORD
+```
+
+В Docker вместо `go run . …` выполни:
+
+```sh
+docker compose --env-file .env.docker run --rm \
+  -e SKILLSPRINT_BOOTSTRAP_TOKEN -e SKILLSPRINT_ACCOUNT_PASSWORD \
+  api --bind-email 'user@example.com'
+```
+
+Команда добавляет почту и пароль к тому же ID пользователя. Вход по почте
+открывает его сохранённые цели, интервью и прогресс. CLI-токен продолжает
+действовать. Отозвать его можно удалением соответствующей строки `api_tokens`.
 
 Для локальной разработки можно явно задать `DEV_USER_ID=<существующий ID>`.
 Тогда запросы без токена работают от этого пользователя. Переданный неверный токен
 всё равно даёт 401. Режим не включается по умолчанию; не используй его на публичном сервере.
 
-При разных origin задай, например,
-`CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:3000`.
-Браузер передаёт Bearer-токен в каждом запросе; cookie-сессии не используются.
+Если отдельный клиент обращается напрямую к Go из браузера, разреши его origin
+через `CORS_ALLOWED_ORIGINS`. Для корневого фронтенда с Express CORS не требуется.
 
 ## Запросы
 
@@ -76,6 +167,9 @@ go run . --create-user 'Второй пользователь'
 
 | Метод и путь | Назначение |
 | --- | --- |
+| `POST /api/auth/register` | Зарегистрироваться и открыть сессию |
+| `POST /api/auth/login` | Открыть сессию по почте и паролю |
+| `DELETE /api/auth/session` | Отозвать сессию, переданную в заголовке `Authorization` |
 | `GET /api/me` | Профиль текущего пользователя |
 | `GET /api/goal` | Сохранённая цель; 404, если ещё не задана |
 | `PUT /api/goal` | Создать или полностью заменить цель |
@@ -92,6 +186,7 @@ go run . --create-user 'Второй пользователь'
 | `POST /api/practice-sessions` | Начать тренировку |
 | `GET /api/practice-sessions/{id}` | Восстановить тренировку и её результат |
 | `POST /api/interview-sessions` | Начать интервью по сохранённой цели |
+| `GET /api/interview-sessions/latest` | Последнее начатое интервью текущего пользователя; 404, если интервью ещё не было |
 | `GET /api/interview-sessions/{id}` | Получить интервью и оценки |
 | `POST /api/interview-sessions/{id}/answers` | Ответить на текущий вопрос интервью |
 | `POST /api/study-sessions` | Начать учёт активного времени |
@@ -223,7 +318,10 @@ Frontend запускает `/api/study-sessions` с `{"kind":"theory"}`, `pract
 
 ## База и миграции
 
-Схема: `internal/database/migrations/001_initial.sql`. Её можно открыть в GoLand.
+SQL-файлы схемы находятся в `internal/database/migrations`, их можно открыть в GoLand.
+После применения миграций в GoLand можно запустить `seeds/questions.sql` для примеров
+вопросов, `seeds/question_options.sql` для примера с вариантами и `seeds/answer_attempts.sql`
+для просмотра истории ответов.
 Версии применённых миграций хранятся в `schema_migrations`, запуск сериализован advisory-lock.
 Для применения без HTTP-сервера: `go run . --migrate-only`.
 Для демо-вопросов без сервера: `go run . --migrate-only --seed-demo`.

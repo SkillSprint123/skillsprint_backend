@@ -3,13 +3,13 @@ package query
 // SQL statements for users and API tokens.
 const (
 	UserByToken = `
-SELECT u.id, u.name, u.headline, u.timezone, u.is_admin
+SELECT u.id, u.name, u.headline, u.timezone, u.is_admin, COALESCE(u.email, '')
 FROM users u JOIN api_tokens t ON t.user_id = u.id
 WHERE t.token_hash = $1
 `
 
 	UserByID = `
-SELECT id, name, headline, timezone, is_admin
+SELECT id, name, headline, timezone, is_admin, COALESCE(email, '')
 FROM users
 WHERE id = $1
 `

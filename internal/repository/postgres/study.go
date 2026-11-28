@@ -63,10 +63,7 @@ func (s Store) ReportStudy(ctx context.Context, u model.User, id int64, sequence
 	if seconds > 0 && overlaps {
 		return p, repository.ErrConflict
 	}
-	if _, err = tx.ExecContext(ctx, query.InsertStudyReport, id, sequence, seconds, completed); err != nil {
-		return p, err
-	}
-	err = tx.QueryRowContext(ctx, query.UpdateStudy, id, seconds, completed).Scan(&p.ActiveSeconds, &p.CompletedAt)
+	err = tx.QueryRowContext(ctx, query.RecordStudyReport, id, sequence, seconds, completed).Scan(&p.ActiveSeconds, &p.CompletedAt)
 	if err != nil {
 		return p, err
 	}

@@ -1,10 +1,3 @@
-CREATE TABLE IF NOT EXISTS answer_attempts
-(
-    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    question_id BIGINT      NOT NULL REFERENCES public.questions (id),
-    option_id   BIGINT      NOT NULL REFERENCES public.question_options (id),
-    is_correct  BOOLEAN     NOT NULL,
-    answered_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-SELECT *
-FROM answer_attempts;
+SELECT id, user_id, session_id, question_id, option_id, is_correct, answered_at
+FROM public.answer_attempts
+ORDER BY answered_at DESC, id DESC;

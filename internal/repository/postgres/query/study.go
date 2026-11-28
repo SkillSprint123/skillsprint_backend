@@ -54,16 +54,17 @@ SELECT EXISTS (
 )
 `
 
-	InsertStudyReport = `
-INSERT INTO study_session_reports(session_id, sequence, active_seconds, completed)
-VALUES($1, $2, $3, $4)
-`
-
-	UpdateStudy = `
+	RecordStudyReport = `
+WITH report AS (
+    INSERT INTO study_session_reports(session_id, sequence, active_seconds, completed, reported_at)
+    VALUES($1, $2, $3, $4, clock_timestamp())
+    RETURNING reported_at
+)
 UPDATE study_sessions
-    SET active_seconds = active_seconds + $2,
-    last_reported_at = clock_timestamp(),
-    completed_at = CASE WHEN $3 THEN clock_timestamp() ELSE NULL END
+SET active_seconds = active_seconds + $3,
+    last_reported_at = report.reported_at,
+    completed_at = CASE WHEN $4 THEN report.reported_at ELSE NULL END
+FROM report
 WHERE id = $1
 RETURNING active_seconds, completed_at
 `

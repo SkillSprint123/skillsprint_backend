@@ -8,10 +8,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func BindJSON(c *gin.Context, dst any) bool {
+func BindJSON[T any](c *gin.Context, dst *T) bool {
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(dst); err != nil {
+	if err := decoder.Decode(&dst); err != nil || dst == nil {
 		Error(c, 400, "Invalid JSON request body")
 		return false
 	}

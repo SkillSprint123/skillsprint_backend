@@ -21,6 +21,14 @@ func RoutesWithConfig(engine *gin.Engine, db *sql.DB, cfg Config) {
 	docs.Register(engine)
 	engine.GET("/health", h.Health)
 
+	accounts := engine.Group("/api/auth", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		c.Next()
+	})
+	accounts.POST("/register", h.Register)
+	accounts.POST("/login", h.Login)
+	accounts.DELETE("/session", h.Logout)
+
 	authenticate := cfg.Authenticate
 	if authenticate == nil {
 		authenticate = middleware.Authenticate(store, cfg.DevelopmentUserID)

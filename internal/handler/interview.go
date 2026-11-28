@@ -62,6 +62,15 @@ func (h *Handler) StartInterview(c *gin.Context) {
 	c.JSON(201, session)
 }
 
+func (h *Handler) GetLatestInterview(c *gin.Context) {
+	session, err := h.Store.LatestInterview(c.Request.Context(), httpx.CurrentUser(c))
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	c.JSON(200, session)
+}
+
 func (h *Handler) GetInterview(c *gin.Context) {
 	id, ok := httpx.PositiveID(c)
 	if !ok {

@@ -33,6 +33,14 @@ func (s Store) StartInterview(ctx context.Context, u model.User, g model.GoalSet
 }
 
 func (s Store) Interview(ctx context.Context, u model.User, id int64) (model.InterviewSession, error) {
+	return s.readInterview(ctx, query.GetInterview, id, u.ID)
+}
+
+func (s Store) LatestInterview(ctx context.Context, u model.User) (model.InterviewSession, error) {
+	return s.readInterview(ctx, query.GetLatestInterview, u.ID)
+}
+
+func (s Store) readInterview(ctx context.Context, statement string, args ...any) (model.InterviewSession, error) {
 	var p model.InterviewSession
 	p.Questions = []model.InterviewQuestion{}
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
@@ -40,11 +48,11 @@ func (s Store) Interview(ctx context.Context, u model.User, id int64) (model.Int
 		return p, err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRowContext(ctx, query.GetInterview, id, u.ID).Scan(&p.ID, &p.Role, &p.CurrentLevel, &p.TargetLevel, &p.Mode, &p.Status, &p.StartedAt, &p.CompletedAt)
+	err = tx.QueryRowContext(ctx, statement, args...).Scan(&p.ID, &p.Role, &p.CurrentLevel, &p.TargetLevel, &p.Mode, &p.Status, &p.StartedAt, &p.CompletedAt)
 	if err != nil {
 		return p, normalizeError(err)
 	}
-	rows, err := tx.QueryContext(ctx, query.ListInterviewQuestions, id)
+	rows, err := tx.QueryContext(ctx, query.ListInterviewQuestions, p.ID)
 	if err != nil {
 		return p, err
 	}

@@ -2,10 +2,13 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/joho/godotenv"
 
 	"skillsprint_back/internal/interview"
 )
@@ -21,6 +24,11 @@ type Config struct {
 }
 
 func Load() (Config, error) {
+	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		// Parser errors can include source lines containing credentials.
+		return Config{}, fmt.Errorf("cannot load .env; check file permissions and syntax")
+	}
+
 	cfg := Config{
 		DatabaseURL:          os.Getenv("DATABASE_URL"),
 		HTTPAddr:             os.Getenv("HTTP_ADDR"),

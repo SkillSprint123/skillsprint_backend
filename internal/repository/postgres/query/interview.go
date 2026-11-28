@@ -19,6 +19,14 @@ FROM interview_sessions
 WHERE id = $1 AND user_id = $2
 `
 
+	GetLatestInterview = `
+SELECT id, role, current_level, target_level, mode, status, started_at, completed_at
+FROM interview_sessions
+WHERE user_id = $1
+ORDER BY started_at DESC, id DESC
+LIMIT 1
+`
+
 	ListInterviewQuestions = `
 SELECT id, position, text, answer, feedback, score, answered_at
 FROM interview_questions

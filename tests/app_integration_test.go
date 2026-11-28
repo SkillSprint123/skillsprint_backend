@@ -24,17 +24,17 @@ import (
 )
 
 type apiClient struct {
-	t       *testing.T
-	handler http.Handler
-	token   string
+	t             *testing.T
+	handler       http.Handler
+	authorization string
 }
 
 func (a apiClient) request(method, path, body string, code int) *httptest.ResponseRecorder {
 	a.t.Helper()
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
-	if a.token != "" {
-		r.Header.Set("Authorization", "Bearer "+a.token)
+	if a.authorization != "" {
+		r.Header.Set("Authorization", a.authorization)
 	}
 	w := httptest.NewRecorder()
 	a.handler.ServeHTTP(w, r)
@@ -60,7 +60,7 @@ func setupApp(t *testing.T, db *sql.DB, provider interview.Provider) (apiClient,
 	}
 	engine := gin.New()
 	router.RoutesWithConfig(engine, db, router.Config{GigaChat: provider, AllowedOrigins: []string{"http://localhost:5173"}})
-	return apiClient{t, engine, token1}, apiClient{t, engine, token2}
+	return apiClient{t, engine, "Bearer " + token1}, apiClient{t, engine, "Bearer " + token2}
 }
 func goalBody(role string) string {
 	return fmt.Sprintf(`{"role":%q,"current_level":"junior","target_level":"middle","interview_date":%q,"daily_minutes":45}`, role, time.Now().AddDate(0, 0, 21).Format("2006-01-02"))
@@ -83,7 +83,7 @@ func TestApplicationFlowIntegration(t *testing.T) {
 	}
 	a, b := setupApp(t, db, nil)
 	anonymous := a
-	anonymous.token = ""
+	anonymous.authorization = ""
 	anonymous.request("GET", "/api/me", "", 401)
 	anonymous.request("GET", "/health", "", 200)
 	anonymous.request("GET", "/swagger/openapi.json", "", 200)
@@ -165,6 +165,8 @@ func TestApplicationFlowIntegration(t *testing.T) {
 	if otherStats["total_attempts"] != 0 {
 		t.Fatal("stats crossed users")
 	}
+	a.request("GET", "/api/interview-sessions/latest", "", 404)
+	a.request("POST", "/api/interview-sessions", "null", 400)
 	interviewSession := decode[model.InterviewSession](t, a.request("POST", "/api/interview-sessions", `{}`, 201))
 	interviewPath := fmt.Sprintf("/api/interview-sessions/%d", interviewSession.ID)
 	b.request("GET", interviewPath, "", 404)
@@ -178,6 +180,16 @@ func TestApplicationFlowIntegration(t *testing.T) {
 	}
 	if interviewSession.Status != "completed" || interviewSession.AnsweredQuestions != 3 || interviewSession.AverageScore != nil {
 		t.Fatalf("demo: %+v", interviewSession)
+	}
+	b.request("GET", "/api/interview-sessions/latest", "", 404)
+	latest := decode[model.InterviewSession](t, a.request("GET", "/api/interview-sessions/latest", "", 200))
+	if latest.ID != interviewSession.ID || latest.Status != "completed" || latest.Questions[2].Answer == nil {
+		t.Fatalf("completed interview was not restored: %+v", latest)
+	}
+	restarted := decode[model.InterviewSession](t, a.request("POST", "/api/interview-sessions", `{}`, 201))
+	latest = decode[model.InterviewSession](t, a.request("GET", "/api/interview-sessions/latest", "", 200))
+	if latest.ID != restarted.ID || latest.ID == interviewSession.ID || latest.Status != "active" {
+		t.Fatalf("newest interview was not restored: %+v", latest)
 	}
 	study := decode[model.StudySession](t, a.request("POST", "/api/study-sessions", `{"kind":"theory"}`, 201))
 	studyPath := fmt.Sprintf("/api/study-sessions/%d", study.ID)
@@ -195,6 +207,15 @@ func TestApplicationFlowIntegration(t *testing.T) {
 	a.request("PATCH", studyPath, `{"sequence":1,"active_seconds":61}`, 409)
 	a.request("PATCH", studyPath, `{"sequence":3,"active_seconds":0,"completed":true}`, 409)
 	study = decode[model.StudySession](t, a.request("PATCH", studyPath, `{"sequence":2,"active_seconds":0,"completed":true}`, 200))
+	var consistentReportTime bool
+	err := db.QueryRow(`
+SELECT r.reported_at = s.last_reported_at AND r.reported_at = s.completed_at
+FROM study_session_reports r JOIN study_sessions s ON s.id = r.session_id
+WHERE r.session_id = $1 AND r.sequence = 2
+`, study.ID).Scan(&consistentReportTime)
+	if err != nil || !consistentReportTime {
+		t.Fatalf("completion report and session timestamps differ: %v", err)
+	}
 	if study.CompletedAt == nil || study.ActiveSeconds != 60 {
 		t.Fatal("study not finished")
 	}
@@ -336,7 +357,7 @@ func TestTimezoneProgressAndStudyOverlapIntegration(t *testing.T) {
 	router.RoutesWithConfig(engine, db, router.Config{DevelopmentUserID: 1})
 	dev := apiClient{t, engine, ""}
 	dev.request("GET", "/api/me", "", 200)
-	dev.token = "invalid"
+	dev.authorization = "Bearer invalid"
 	dev.request("GET", "/api/me", "", 401)
 }
 
@@ -357,6 +378,6 @@ func TestCorsAndAuthenticationIntegration(t *testing.T) {
 			t.Fatal("CORS allow missing")
 		}
 	}
-	a.token = "invalid"
+	a.authorization = "Bearer invalid"
 	a.request("GET", "/api/me", "", 401)
 }

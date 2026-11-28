@@ -3,7 +3,7 @@
   "info": {
     "title": "SkillSprint API",
     "version": "1.0.0",
-    "description": "Go + Gin + PostgreSQL. Все /api запросы требуют Authorization: Bearer TOKEN. Токен создаётся локальной командой администратора; это API-токен, не JWT. Пользователь определяется только сервером. Для локального Swagger допустим явно включённый DEV_USER_ID. JSON: snake_case. Тела до 1 МиБ. Персональные ресурсы изолированы по пользователю."
+    "description": "Go + Gin + PostgreSQL. Защищённые запросы требуют Authorization: Bearer TOKEN для CLI или Authorization: Session TOKEN для сессий. Express передаёт сессию из HttpOnly cookie. Для локальной разработки допустим явно включённый DEV_USER_ID. JSON: snake_case. Тела до 1 МиБ. Персональные ресурсы изолированы по пользователю."
   },
   "servers": [
     {
@@ -12,6 +12,9 @@
     }
   ],
   "tags": [
+    {
+      "name": "Auth"
+    },
     {
       "name": "Profile"
     },
@@ -46,6 +49,9 @@
   "security": [
     {
       "bearerAuth": []
+    },
+    {
+      "sessionAuth": []
     }
   ],
   "paths": {
@@ -82,6 +88,193 @@
         "security": []
       }
     },
+    "/api/auth/register": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "registerAccount",
+        "summary": "Создать аккаунт и сессию",
+        "description": "",
+        "responses": {
+          "201": {
+            "description": "Успешно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректные параметры или JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Почта уже зарегистрирована",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Ошибка сервера",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Истёк срок выполнения запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterInput"
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "loginAccount",
+        "summary": "Войти по почте и паролю",
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "Успешно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректные параметры или JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Неверные учётные данные или истекла сессия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Ошибка сервера",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Истёк срок выполнения запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginInput"
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/auth/session": {
+      "delete": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "logoutAccount",
+        "summary": "Отозвать текущую сессию",
+        "description": "Возвращает 204 и при отсутствии действующей сессии. API-токены не отзываются.",
+        "responses": {
+          "204": {
+            "description": "Успешно"
+          },
+          "500": {
+            "description": "Ошибка сервера",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Истёк срок выполнения запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionAuth": []
+          },
+          {}
+        ]
+      }
+    },
     "/api/me": {
       "get": {
         "tags": [
@@ -102,7 +295,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -157,7 +350,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -228,7 +421,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -310,7 +503,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -403,7 +596,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -499,7 +692,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -607,7 +800,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -702,7 +895,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -797,7 +990,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -859,7 +1052,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -939,7 +1132,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -1031,7 +1224,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -1113,7 +1306,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -1218,7 +1411,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -1310,7 +1503,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -1405,7 +1598,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -1467,6 +1660,68 @@
         }
       }
     },
+    "/api/interview-sessions/latest": {
+      "get": {
+        "tags": [
+          "Interview"
+        ],
+        "operationId": "getLatestInterview",
+        "summary": "Восстановить последнее интервью текущего пользователя",
+        "description": "Возвращает последнее начатое интервью, активное или завершённое. Если интервью ещё не было, возвращает 404.",
+        "responses": {
+          "200": {
+            "description": "Успешно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Неверные учётные данные или истекла сессия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или принадлежит другому пользователю",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Ошибка сервера",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Истёк срок выполнения запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/interview-sessions/{id}": {
       "get": {
         "tags": [
@@ -1497,7 +1752,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -1592,7 +1847,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -1707,7 +1962,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -1799,7 +2054,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -1904,7 +2159,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -2008,7 +2263,7 @@
             }
           },
           "401": {
-            "description": "Требуется Bearer-токен",
+            "description": "Неверные учётные данные или истекла сессия",
             "content": {
               "application/json": {
                 "schema": {
@@ -2089,6 +2344,12 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "opaque API token"
+      },
+      "sessionAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Authorization",
+        "description": "Введи Session TOKEN целиком."
       }
     },
     "schemas": {
@@ -2138,6 +2399,10 @@
           },
           "is_admin": {
             "type": "boolean"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
           }
         },
         "required": [
@@ -2147,6 +2412,70 @@
           "timezone",
           "is_admin"
         ]
+      },
+      "LoginInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "description": "Для регистрации от 8 символов и до 72 байт UTF-8."
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "additionalProperties": false
+      },
+      "RegisterInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "description": "Для регистрации от 8 символов и до 72 байт UTF-8."
+          },
+          "display_name": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "additionalProperties": false
+      },
+      "AccountSession": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/User"
+          },
+          "session_token": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "user",
+          "session_token",
+          "expires_in"
+        ],
+        "description": "Срок в expires_in указан в секундах. Express сохраняет идентификатор сессии в HttpOnly cookie."
       },
       "QuestionInput": {
         "type": "object",

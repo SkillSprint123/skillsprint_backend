@@ -6,30 +6,34 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"skillsprint_back/internal/auth"
 	"skillsprint_back/internal/httpx"
+	"skillsprint_back/internal/model"
 	"skillsprint_back/internal/repository"
 	"skillsprint_back/internal/repository/postgres"
 )
 
-// Authenticate resolves the principal from a token, or the explicit local development user.
+// Authenticate resolves a browser session, API token or explicit local development user.
 func Authenticate(store postgres.Store, developmentUserID int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
-
 		header := c.GetHeader("Authorization")
-		token := ""
-		if header != "" {
+		sessionToken := auth.SessionToken(header)
+		ctx := c.Request.Context()
+		var user model.User
+		var err error
+		switch {
+		case header == "" && developmentUserID > 0:
+			user, err = store.User(ctx, developmentUserID, "")
+		case sessionToken != "":
+			user, err = store.UserBySession(ctx, sessionToken)
+		default:
 			parts := strings.Fields(header)
 			if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-				httpx.Abort(c, 401, "Bearer token required")
+				httpx.Abort(c, 401, "Authentication required")
 				return
 			}
-			token = parts[1]
+			user, err = store.User(ctx, 0, parts[1])
 		}
-		if token == "" && developmentUserID == 0 {
-			httpx.Abort(c, 401, "Bearer token required")
-			return
-		}
-		user, err := store.User(c.Request.Context(), developmentUserID, token)
 		if errors.Is(err, repository.ErrNotFound) {
 			httpx.Abort(c, 401, "Invalid credentials")
 			return
@@ -41,7 +45,6 @@ func Authenticate(store postgres.Store, developmentUserID int64) gin.HandlerFunc
 		}
 		httpx.SetUser(c, user)
 		c.Next()
-
 	}
 }
 
