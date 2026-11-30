@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -50,7 +51,7 @@ func decode[T any](t *testing.T, r *httptest.ResponseRecorder) T {
 	}
 	return v
 }
-func setupApp(t *testing.T, db *sql.DB, provider interview.Provider) (apiClient, apiClient) {
+func setupApp(t *testing.T, db *sql.DB, cfg router.Config) (apiClient, apiClient) {
 	t.Helper()
 	token1, token2 := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	for i, token := range []string{token1, token2} {
@@ -59,7 +60,7 @@ func setupApp(t *testing.T, db *sql.DB, provider interview.Provider) (apiClient,
 		}
 	}
 	engine := gin.New()
-	router.RoutesWithConfig(engine, db, router.Config{GigaChat: provider, AllowedOrigins: []string{"http://localhost:5173"}})
+	router.RoutesWithConfig(engine, db, cfg)
 	return apiClient{t, engine, "Bearer " + token1}, apiClient{t, engine, "Bearer " + token2}
 }
 func goalBody(role string) string {
@@ -81,7 +82,7 @@ func TestApplicationFlowIntegration(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM questions`).Scan(&seeded); err != nil || seeded != 14 {
 		t.Fatalf("idempotent seed count=%d err=%v", seeded, err)
 	}
-	a, b := setupApp(t, db, nil)
+	a, b := setupApp(t, db, router.Config{})
 	anonymous := a
 	anonymous.authorization = ""
 	anonymous.request("GET", "/api/me", "", 401)
@@ -181,6 +182,11 @@ func TestApplicationFlowIntegration(t *testing.T) {
 	if interviewSession.Status != "completed" || interviewSession.AnsweredQuestions != 3 || interviewSession.AverageScore != nil {
 		t.Fatalf("demo: %+v", interviewSession)
 	}
+	for _, question := range interviewSession.Questions {
+		if question.Score != nil {
+			t.Fatalf("demo question %d has a score: %d", question.ID, *question.Score)
+		}
+	}
 	b.request("GET", "/api/interview-sessions/latest", "", 404)
 	latest := decode[model.InterviewSession](t, a.request("GET", "/api/interview-sessions/latest", "", 200))
 	if latest.ID != interviewSession.ID || latest.Status != "completed" || latest.Questions[2].Answer == nil {
@@ -242,7 +248,7 @@ func TestConcurrentPracticeRetriesIntegration(t *testing.T) {
 	if err := database.SeedDemo(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
-	a, _ := setupApp(t, db, nil)
+	a, _ := setupApp(t, db, router.Config{})
 	session := decode[model.PracticeSession](t, a.request("POST", "/api/practice-sessions", `{"count":1}`, 201))
 	q := session.Questions[0]
 	body := fmt.Sprintf(`{"option_id":%d,"session_id":%d}`, q.Options[0].ID, session.ID)
@@ -259,24 +265,94 @@ func TestConcurrentPracticeRetriesIntegration(t *testing.T) {
 	}
 }
 
-type failingProvider struct{}
+type stubInterviewProvider struct {
+	goal          model.GoalSettings
+	scores        []int
+	evaluations   int
+	evaluationErr error
+}
 
-func (failingProvider) Questions(context.Context, model.GoalSettings) ([]string, error) {
+func (p *stubInterviewProvider) Questions(_ context.Context, goal model.GoalSettings) ([]string, error) {
+	p.goal = goal
 	return []string{"Q1", "Q2", "Q3"}, nil
 }
-func (failingProvider) Evaluate(context.Context, string, string) (interview.Evaluation, error) {
-	return interview.Evaluation{}, interview.ErrUnavailable
+
+func (p *stubInterviewProvider) Evaluate(_ context.Context, question, answer string) (interview.Evaluation, error) {
+	if p.evaluationErr != nil {
+		return interview.Evaluation{}, p.evaluationErr
+	}
+	p.evaluations++
+	if p.evaluations > len(p.scores) {
+		return interview.Evaluation{}, fmt.Errorf("unexpected evaluation of %q", question)
+	}
+	score := p.scores[p.evaluations-1]
+	return interview.Evaluation{Score: &score, Feedback: question + ": " + answer}, nil
 }
+
+func TestGigaChatInterviewIntegration(t *testing.T) {
+	db := newTestDatabase(t)
+	provider := &stubInterviewProvider{scores: []int{0, 50, 100}}
+	a, _ := setupApp(t, db, router.Config{DefaultInterviewMode: "gigachat", GigaChat: provider})
+	goal := decode[model.Goal](t, a.request("PUT", "/api/goal", goalBody("backend"), 200))
+
+	const sessions = "/api/interview-sessions"
+	session := decode[model.InterviewSession](t, a.request("POST", sessions, `{}`, 201))
+	if session.Mode != "gigachat" || session.Role != goal.Role || provider.goal != goal.GoalSettings {
+		t.Fatalf("start used mode=%q role=%q and provider goal=%+v; want gigachat and %+v", session.Mode, session.Role, provider.goal, goal.GoalSettings)
+	}
+	if session.Status != "active" || session.TotalQuestions != 3 || len(session.Questions) != 3 || session.CurrentPosition != 1 {
+		t.Fatalf("new interview: %+v", session)
+	}
+
+	path := fmt.Sprintf("%s/%d", sessions, session.ID)
+	for i, question := range session.Questions {
+		answer := fmt.Sprintf("Answer %d", i+1)
+		body := fmt.Sprintf(`{"question_id":%d,"answer":%q}`, question.ID, answer)
+		session = decode[model.InterviewSession](t, a.request("POST", path+"/answers", body, 200))
+		if len(session.Questions) != 3 || session.AnsweredQuestions != i+1 || provider.evaluations != i+1 {
+			t.Fatalf("answer %d: session=%+v evaluations=%d", i+1, session, provider.evaluations)
+		}
+		saved := session.Questions[i]
+		if saved.ID != question.ID || saved.Answer == nil || *saved.Answer != answer ||
+			saved.Feedback == nil || *saved.Feedback != question.Text+": "+answer ||
+			saved.Score == nil || *saved.Score != provider.scores[i] {
+			t.Fatalf("answer %d was not saved with its feedback and score: %+v", i+1, saved)
+		}
+		repeated := decode[model.InterviewSession](t, a.request("POST", path+"/answers", body, 200))
+		if provider.evaluations != i+1 || !reflect.DeepEqual(repeated, session) {
+			t.Fatalf("retry %d changed the result or called the provider: evaluations=%d session=%+v", i+1, provider.evaluations, repeated)
+		}
+	}
+
+	if session.Status != "completed" || session.CurrentPosition != 0 || session.CompletedAt == nil ||
+		session.AverageScore == nil || *session.AverageScore != 50 {
+		t.Fatalf("completed interview: %+v", session)
+	}
+	for _, restoredPath := range []string{sessions + "/latest", path} {
+		restored := decode[model.InterviewSession](t, a.request("GET", restoredPath, "", 200))
+		if !reflect.DeepEqual(restored, session) {
+			t.Fatalf("%s did not restore the completed session with all answers and scores: %+v", restoredPath, restored)
+		}
+	}
+}
+
 func TestInterviewProviderFailureIntegration(t *testing.T) {
 	db := newTestDatabase(t)
-	a, _ := setupApp(t, db, failingProvider{})
+	provider := &stubInterviewProvider{scores: []int{75}, evaluationErr: interview.ErrUnavailable}
+	a, _ := setupApp(t, db, router.Config{GigaChat: provider})
 	a.request("PUT", "/api/goal", goalBody("frontend"), 200)
 	session := decode[model.InterviewSession](t, a.request("POST", "/api/interview-sessions", `{"mode":"gigachat"}`, 201))
 	path := fmt.Sprintf("/api/interview-sessions/%d", session.ID)
-	a.request("POST", path+"/answers", fmt.Sprintf(`{"question_id":%d,"answer":"text"}`, session.Questions[0].ID), 503)
+	body := fmt.Sprintf(`{"question_id":%d,"answer":"text"}`, session.Questions[0].ID)
+	a.request("POST", path+"/answers", body, 503)
 	state := decode[model.InterviewSession](t, a.request("GET", path, "", 200))
 	if state.AnsweredQuestions != 0 || state.CurrentPosition != 1 {
 		t.Fatal("failed evaluation saved answer")
+	}
+	provider.evaluationErr = nil
+	state = decode[model.InterviewSession](t, a.request("POST", path+"/answers", body, 200))
+	if state.AnsweredQuestions != 1 || state.CurrentPosition != 2 || provider.evaluations != 1 {
+		t.Fatalf("retry did not save the evaluated answer: %+v", state)
 	}
 }
 
@@ -329,7 +405,7 @@ func TestTimezoneProgressAndStudyOverlapIntegration(t *testing.T) {
 	if err := database.SeedDemo(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
-	a, _ := setupApp(t, db, nil)
+	a, _ := setupApp(t, db, router.Config{})
 	if _, err := db.Exec(`UPDATE users SET timezone='America/New_York' WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +439,7 @@ func TestTimezoneProgressAndStudyOverlapIntegration(t *testing.T) {
 
 func TestCorsAndAuthenticationIntegration(t *testing.T) {
 	db := newTestDatabase(t)
-	a, _ := setupApp(t, db, nil)
+	a, _ := setupApp(t, db, router.Config{AllowedOrigins: []string{"http://localhost:5173"}})
 	for _, tc := range []struct {
 		origin string
 		code   int

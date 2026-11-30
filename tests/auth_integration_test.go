@@ -8,6 +8,7 @@ import (
 	"skillsprint_back/internal/auth"
 	"skillsprint_back/internal/model"
 	"skillsprint_back/internal/repository/postgres"
+	"skillsprint_back/internal/router"
 )
 
 type loginSession struct {
@@ -17,7 +18,7 @@ type loginSession struct {
 
 func TestAccountSessionsIntegration(t *testing.T) {
 	db := newTestDatabase(t)
-	cli, _ := setupApp(t, db, nil)
+	cli, _ := setupApp(t, db, router.Config{})
 	browser := apiClient{t: t, handler: cli.handler}
 	const registration = `{"email":"  New@Example.COM  ","password":"test-password","display_name":"New User"}`
 	browser.request("POST", "/api/auth/register", `{"email":"bad","password":"test-password"}`, 400)

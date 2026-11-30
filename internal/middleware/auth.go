@@ -13,7 +13,7 @@ import (
 	"skillsprint_back/internal/repository/postgres"
 )
 
-// Authenticate resolves a browser session, API token or explicit local development user.
+// Authenticate resolves a session header, API token or explicit local development user.
 func Authenticate(store postgres.Store, developmentUserID int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		header := c.GetHeader("Authorization")
@@ -34,18 +34,34 @@ func Authenticate(store postgres.Store, developmentUserID int64) gin.HandlerFunc
 			}
 			user, err = store.User(ctx, 0, parts[1])
 		}
-		if errors.Is(err, repository.ErrNotFound) {
-			httpx.Abort(c, 401, "Invalid credentials")
-			return
-		}
-		if err != nil {
-			httpx.Fail(c, err)
-			c.Abort()
-			return
-		}
-		httpx.SetUser(c, user)
-		c.Next()
+		completeAuthentication(c, user, err)
 	}
+}
+
+func AuthenticateBrowser(store postgres.Store) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		token := auth.BrowserSessionToken(c.Request)
+		if token == "" {
+			httpx.Abort(c, 401, "Authentication required")
+			return
+		}
+		user, err := store.UserBySession(c.Request.Context(), token)
+		completeAuthentication(c, user, err)
+	}
+}
+
+func completeAuthentication(c *gin.Context, user model.User, err error) {
+	if errors.Is(err, repository.ErrNotFound) {
+		httpx.Abort(c, 401, "Invalid credentials")
+		return
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		c.Abort()
+		return
+	}
+	httpx.SetUser(c, user)
+	c.Next()
 }
 
 func RequireAdmin(c *gin.Context) {

@@ -32,6 +32,14 @@ type accountSession struct {
 }
 
 func (h *Handler) Register(c *gin.Context) {
+	h.register(c, writeSession)
+}
+
+func (h *Handler) RegisterBrowser(c *gin.Context) {
+	h.register(c, writeBrowserSession)
+}
+
+func (h *Handler) register(c *gin.Context, writeSession func(*gin.Context, int, model.User, string)) {
 	var input accountRegistration
 	if !httpx.BindJSON(c, &input) {
 		return
@@ -72,6 +80,14 @@ func (h *Handler) Register(c *gin.Context) {
 }
 
 func (h *Handler) Login(c *gin.Context) {
+	h.login(c, writeSession)
+}
+
+func (h *Handler) LoginBrowser(c *gin.Context) {
+	h.login(c, writeBrowserSession)
+}
+
+func (h *Handler) login(c *gin.Context, writeSession func(*gin.Context, int, model.User, string)) {
 	var input accountCredentials
 	if !httpx.BindJSON(c, &input) {
 		return
@@ -100,14 +116,28 @@ func (h *Handler) Login(c *gin.Context) {
 }
 
 func (h *Handler) Logout(c *gin.Context) {
-	token := auth.SessionToken(c.GetHeader("Authorization"))
-	if token != "" {
-		if err := h.Store.DeleteSession(c.Request.Context(), token); err != nil {
-			httpx.Fail(c, err)
-			return
-		}
+	if h.revokeSession(c, auth.SessionToken(c.GetHeader("Authorization"))) {
+		c.Status(http.StatusNoContent)
 	}
+}
+
+func (h *Handler) LogoutBrowser(c *gin.Context) {
+	if !h.revokeSession(c, auth.BrowserSessionToken(c.Request)) {
+		return
+	}
+	auth.SetBrowserSession(c.Writer, c.Request, "")
 	c.Status(http.StatusNoContent)
+}
+
+func (h *Handler) revokeSession(c *gin.Context, token string) bool {
+	if token == "" {
+		return true
+	}
+	if err := h.Store.DeleteSession(c.Request.Context(), token); err != nil {
+		httpx.Fail(c, err)
+		return false
+	}
+	return true
 }
 
 func writeSession(c *gin.Context, status int, user model.User, token string) {
@@ -116,4 +146,9 @@ func writeSession(c *gin.Context, status int, user model.User, token string) {
 		Token:     token,
 		ExpiresIn: int64(auth.SessionLifetime.Seconds()),
 	})
+}
+
+func writeBrowserSession(c *gin.Context, status int, user model.User, token string) {
+	auth.SetBrowserSession(c.Writer, c.Request, token)
+	writeBrowserUser(c, status, user)
 }

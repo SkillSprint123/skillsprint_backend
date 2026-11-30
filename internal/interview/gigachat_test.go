@@ -35,7 +35,12 @@ func TestGigaChatOAuthRefreshAndStructuredEvaluation(t *testing.T) {
 			if string(b) != "scope=GIGACHAT_API_PERS" {
 				t.Errorf("scope body=%s", b)
 			}
-			return reply(200, map[string]any{"access_token": "token", "expires_at": time.Now().Add(30 * time.Minute).UnixMilli()}), nil
+			expires := time.Now().Add(30 * time.Minute)
+			expiresAt := expires.UnixMilli()
+			if oauth == 2 {
+				expiresAt = expires.Unix()
+			}
+			return reply(200, map[string]any{"access_token": "token", "expires_at": expiresAt}), nil
 		}
 		calls++
 		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer token" {

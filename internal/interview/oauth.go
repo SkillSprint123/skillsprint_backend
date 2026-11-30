@@ -43,10 +43,18 @@ func (g *GigaChat) accessToken(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("%w: OAuth HTTP %d", ErrUnavailable, resp.StatusCode)
 	}
 	var result oauthResponse
-	if err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result); err != nil || result.AccessToken == "" || result.ExpiresAt <= time.Now().UnixMilli() {
+	if err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result); err != nil || result.AccessToken == "" {
+		return "", fmt.Errorf("%w: invalid OAuth response", ErrUnavailable)
+	}
+	// GigaChat documents expires_at in both Unix seconds and milliseconds.
+	expires := time.UnixMilli(result.ExpiresAt)
+	if result.ExpiresAt < 1_000_000_000_000 {
+		expires = time.Unix(result.ExpiresAt, 0)
+	}
+	if !expires.After(time.Now()) {
 		return "", fmt.Errorf("%w: invalid OAuth response", ErrUnavailable)
 	}
 	g.token = result.AccessToken
-	g.expires = time.UnixMilli(result.ExpiresAt)
+	g.expires = expires
 	return g.token, nil
 }

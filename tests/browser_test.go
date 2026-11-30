@@ -1,0 +1,189 @@
+package tests
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+
+	"skillsprint_back/internal/auth"
+	"skillsprint_back/internal/model"
+	"skillsprint_back/internal/router"
+)
+
+const (
+	browserAPI    = "/api/browser"
+	browserOrigin = "http://localhost:8099"
+	browserMarker = "X-SkillSprint-Request"
+)
+
+func TestBrowserCORS(t *testing.T) {
+	engine := gin.New()
+	router.RoutesWithConfig(engine, nil, router.Config{
+		AllowedOrigins:    []string{browserOrigin},
+		DevelopmentUserID: 1,
+	})
+	for _, tc := range []struct {
+		name, method, path, origin, marker string
+		status                             int
+	}{
+		{"preflight", "OPTIONS", "/goal", browserOrigin, "", 204},
+		{"untrusted preflight", "OPTIONS", "/goal", "https://untrusted.example", "", 403},
+		{"untrusted registration", "POST", "/auth/register", "https://untrusted.example", "1", 403},
+		{"missing origin", "POST", "/auth/login", "", "1", 403},
+		{"missing marker", "POST", "/auth/login", browserOrigin, "", 403},
+		{"wrong marker", "DELETE", "/auth/session", browserOrigin, "0", 403},
+		{"valid mutation without session", "PUT", "/goal", browserOrigin, "1", 401},
+		{"session required for read", "GET", "/me", browserOrigin, "", 401},
+		{"ignores session header", "GET", "/me", browserOrigin, "", 401},
+		{"untrusted read", "GET", "/me", "https://untrusted.example", "", 401},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := browserAPI + tc.path
+			req := httptest.NewRequest(tc.method, path, nil)
+			req.Header.Set("Origin", tc.origin)
+			req.Header.Set(browserMarker, tc.marker)
+			if tc.name == "ignores session header" {
+				req.Header.Set("Authorization", "Session "+strings.Repeat("a", 64))
+			}
+			if tc.method == http.MethodOptions {
+				req.Header.Set("Access-Control-Request-Method", "PUT")
+				req.Header.Set("Access-Control-Request-Headers", "content-type, x-skillsprint-request")
+			}
+			rec := httptest.NewRecorder()
+			engine.ServeHTTP(rec, req)
+			assertStatus(t, rec, tc.status)
+			headers := rec.Header()
+			if headers.Get("Vary") != "Origin" {
+				t.Fatalf("Vary = %q", headers.Get("Vary"))
+			}
+			if tc.origin == browserOrigin {
+				if headers.Get("Access-Control-Allow-Origin") != browserOrigin || headers.Get("Access-Control-Allow-Credentials") != "true" {
+					t.Fatal("missing credentialed CORS headers")
+				}
+			} else if headers.Get("Access-Control-Allow-Origin") != "" || headers.Get("Access-Control-Allow-Credentials") != "" {
+				t.Fatal("unexpected CORS permission")
+			}
+			if tc.name == "preflight" {
+				if headers.Get("Access-Control-Allow-Headers") != "Content-Type, "+browserMarker || !strings.Contains(headers.Get("Access-Control-Allow-Methods"), "PUT") {
+					t.Fatal("preflight did not allow the requested method and headers")
+				}
+			}
+			if tc.method != http.MethodOptions {
+				assertDocumentedResponse(t, tc.method, path, rec)
+			}
+		})
+	}
+}
+
+func TestBrowserAccountSessionsIntegration(t *testing.T) {
+	db := newTestDatabase(t)
+	engine := gin.New()
+	router.RoutesWithConfig(engine, db, router.Config{AllowedOrigins: []string{browserOrigin}})
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func(method, path, body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		path = browserAPI + path
+		req := httptest.NewRequest(method, "http://localhost:8080"+path, strings.NewReader(body))
+		req.Header.Set("Origin", browserOrigin)
+		if method != http.MethodGet {
+			req.Header.Set(browserMarker, "1")
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		for _, cookie := range jar.Cookies(req.URL) {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		assertStatus(t, rec, status)
+		assertDocumentedResponse(t, method, path, rec)
+		jar.SetCookies(req.URL, rec.Result().Cookies())
+		return rec
+	}
+
+	const credentials = `{"email":"browser@example.com","password":"test-password"}`
+	const registration = `{"email":"browser@example.com","password":"test-password","display_name":"Browser User"}`
+	request("GET", "/me", "", 401)
+	registered := request("POST", "/auth/register", registration, 201)
+	user := decode[model.User](t, registered)
+	if user.ID <= 0 || user.Email != "browser@example.com" || user.Name != "Browser User" || user.Timezone == "" {
+		t.Fatalf("unexpected registered user: %+v", user)
+	}
+	issued := assertBrowserCookie(t, registered, false, false)
+	if me := decode[model.User](t, request("GET", "/me", "", 200)); me != user {
+		t.Fatalf("restored user: %+v; want %+v", me, user)
+	}
+	assertBrowserCookie(t, request("DELETE", "/auth/session", "", 204), false, true)
+	request("GET", "/me", "", 401)
+	request("POST", "/auth/login", `{"email":"browser@example.com","password":"wrong-password"}`, 401)
+	login := request("POST", "/auth/login", credentials, 200)
+	if loggedIn := decode[model.User](t, login); loggedIn != user {
+		t.Fatalf("logged-in user: %+v; want %+v", loggedIn, user)
+	}
+	loginCookie := assertBrowserCookie(t, login, false, false)
+	if issued.Value == loginCookie.Value {
+		t.Fatal("login reused the registration session")
+	}
+	request("GET", "/me", "", 200)
+	request("GET", "/overview", "", 200)
+	request("GET", "/goal", "", 404)
+	request("PUT", "/goal", goalBody("frontend"), 200)
+	request("GET", "/goal", "", 200)
+	request("GET", "/interview-sessions/latest", "", 404)
+	session := decode[model.InterviewSession](t, request("POST", "/interview-sessions", `{"mode":"demo"}`, 201))
+	request("GET", "/interview-sessions/latest", "", 200)
+	interviewPath := fmt.Sprintf("/interview-sessions/%d", session.ID)
+	request("GET", interviewPath, "", 200)
+	answer := fmt.Sprintf(`{"question_id":%d,"answer":"Test answer"}`, session.Questions[0].ID)
+	request("POST", interviewPath+"/answers", answer, 200)
+
+	assertBrowserCookie(t, request("DELETE", "/auth/session", "", 204), false, true)
+	request("GET", "/me", "", 401)
+	assertBrowserCookie(t, request("DELETE", "/auth/session", "", 204), false, true)
+
+	// An explicitly replayed cookie must also fail after the database session is revoked.
+	meURL := httptest.NewRequest("GET", "http://localhost:8080"+browserAPI+"/me", nil).URL
+	jar.SetCookies(meURL, []*http.Cookie{loginCookie})
+	request("GET", "/me", "", 401)
+}
+
+func TestBrowserCookieSecure(t *testing.T) {
+	for _, endpoint := range []string{"https://localhost:8080", "https://api.example.test", "http://api.example.test"} {
+		t.Run(endpoint, func(t *testing.T) {
+			req := httptest.NewRequest("POST", endpoint+browserAPI+"/auth/login", nil)
+			rec := httptest.NewRecorder()
+			auth.SetBrowserSession(rec, req, auth.NewSessionToken())
+			assertBrowserCookie(t, rec, true, false)
+		})
+	}
+}
+
+func assertBrowserCookie(t *testing.T, rec *httptest.ResponseRecorder, secure, deleted bool) *http.Cookie {
+	t.Helper()
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("got %d cookies, want 1", len(cookies))
+	}
+	cookie := cookies[0]
+	if cookie.Name != "skillsprint_browser_session" || cookie.Path != browserAPI || cookie.Domain != "" ||
+		!cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Secure != secure {
+		t.Fatal("unexpected browser cookie attributes")
+	}
+	if deleted {
+		if cookie.MaxAge != -1 || cookie.Value != "" || cookie.Expires.IsZero() {
+			t.Fatal("browser cookie was not cleared")
+		}
+	} else if cookie.MaxAge != int(auth.SessionLifetime.Seconds()) || len(cookie.Value) != 64 || strings.Contains(rec.Body.String(), cookie.Value) {
+		t.Fatal("unexpected cookie lifetime, value, or token in response body")
+	}
+	return cookie
+}

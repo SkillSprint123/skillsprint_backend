@@ -8,6 +8,7 @@ services:
       GIGACHAT_CREDENTIALS: "${GIGACHAT_CREDENTIALS:-}"
       GIGACHAT_SCOPE: "${GIGACHAT_SCOPE:-}"
       GIGACHAT_MODEL: "${GIGACHAT_MODEL:-}"
+      # Optional path inside the container. Mount the PEM read-only (see README).
       GIGACHAT_CA_FILE: "${GIGACHAT_CA_FILE:-}"
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate the embedded, dependency-free OpenAPI 3.0 contract. Run from any cwd."""
 import json
+from copy import deepcopy
 from pathlib import Path
 
 schemas = {}
@@ -27,6 +28,7 @@ kind = string(enum=['theory', 'practice', 'interview'])
 obj('Error', {'error': string()})
 obj('Health', {'status': string(enum=['ok', 'unavailable'])})
 obj('User', {'id': id_, 'name': string(), 'headline': string(), 'timezone': string(example='Europe/Moscow'), 'is_admin': bool_, 'email': string(format='email')}, ['id', 'name', 'headline', 'timezone', 'is_admin'])
+obj('BrowserUser', {key: value for key, value in schemas['User']['properties'].items() if key != 'is_admin'}, ['id', 'name', 'headline', 'timezone'], additionalProperties=False)
 credentials = {'email': string(format='email'), 'password': string(format='password', description='Для регистрации от 8 символов и до 72 байт UTF-8.')}
 obj('LoginInput', credentials, additionalProperties=False)
 obj('RegisterInput', dict(credentials, display_name=string(maxLength=100)), ['email', 'password'], additionalProperties=False)
@@ -110,7 +112,34 @@ period=[param('from',date,description='Начало включительно; п
 op('/api/progress','get','Progress','getProgress','Прогресс, активность по дням и темам',ref('Progress'),params=period)
 op('/api/overview','get','Overview','getOverview','Все данные экрана обзора одним запросом',ref('Overview'),params=period)
 
-spec = {'openapi':'3.0.3','info':{'title':'SkillSprint API','version':'1.0.0','description':'Go + Gin + PostgreSQL. Защищённые запросы требуют Authorization: Bearer TOKEN для CLI или Authorization: Session TOKEN для сессий. Express передаёт сессию из HttpOnly cookie. Для локальной разработки допустим явно включённый DEV_USER_ID. JSON: snake_case. Тела до 1 МиБ. Персональные ресурсы изолированы по пользователю.'},'servers':[{'url':'/','description':'Текущий сервер'}],'tags':[{'name':name} for name in ['Auth','Profile','Goal','Plan','Questions','Practice','Interview','Activity','Progress','Overview','System']],'security':[{'bearerAuth':[]},{'sessionAuth':[]}],'paths':paths,'components':{'securitySchemes':{'bearerAuth':{'type':'http','scheme':'bearer','bearerFormat':'opaque API token'},'sessionAuth':{'type':'apiKey','in':'header','name':'Authorization','description':'Введи Session TOKEN целиком.'}},'schemas':schemas}}
+browser_request = param('X-SkillSprint-Request', string(enum=['1']), 'header', True)
+browser_forbidden = dict(error_responses['403'], description='Origin отсутствует или не разрешён либо X-SkillSprint-Request не равен 1')
+set_cookie = {'Set-Cookie': {'description': 'HttpOnly cookie с SameSite=Strict, Path=/api/browser и Secure для HTTPS.', 'schema': string()}}
+for path in ('/auth/register', '/auth/login', '/auth/session', '/me', '/overview', '/goal',
+             '/interview-sessions', '/interview-sessions/latest', '/interview-sessions/{id}',
+             '/interview-sessions/{id}/answers'):
+    browser_path = '/api/browser' + path
+    operations = deepcopy(paths['/api' + path])
+    paths[browser_path] = operations
+    for method, operation in operations.items():
+        operation['operationId'] += 'Browser'
+        operation['security'] = [{'browserSessionAuth': []}]
+        if method != 'get':
+            operation.setdefault('parameters', []).append(browser_request)
+            operation['responses']['403'] = browser_forbidden
+        if path in ('/auth/register', '/auth/login'):
+            operation['security'] = []
+            response = operation['responses']['201' if path == '/auth/register' else '200']
+            response['content']['application/json']['schema'] = ref('BrowserUser')
+            response['headers'] = set_cookie
+        elif path == '/auth/session':
+            operation['security'].append({})
+            operation['description'] = 'Отзывает сессию из cookie и очищает cookie. Возвращает 204 и при отсутствии действующей сессии.'
+            operation['responses']['204']['headers'] = set_cookie
+        elif path == '/me':
+            operation['responses']['200']['content']['application/json']['schema'] = ref('BrowserUser')
+
+spec = {'openapi':'3.0.3','info':{'title':'SkillSprint API','version':'1.0.0','description':'Go + Gin + PostgreSQL. /api/browser использует HttpOnly cookie. Для запросов на изменение данных нужны разрешённый Origin и X-SkillSprint-Request: 1. /api принимает Authorization: Bearer TOKEN для CLI и Authorization: Session TOKEN для Express. Для локальной разработки /api поддерживает явно включённый DEV_USER_ID. JSON: snake_case. Тела до 1 МиБ. Персональные ресурсы изолированы по пользователю.'},'servers':[{'url':'/','description':'Текущий сервер'}],'tags':[{'name':name} for name in ['Auth','Profile','Goal','Plan','Questions','Practice','Interview','Activity','Progress','Overview','System']],'security':[{'bearerAuth':[]},{'sessionAuth':[]}],'paths':paths,'components':{'securitySchemes':{'bearerAuth':{'type':'http','scheme':'bearer','bearerFormat':'opaque API token'},'sessionAuth':{'type':'apiKey','in':'header','name':'Authorization','description':'Введи Session TOKEN целиком.'},'browserSessionAuth':{'type':'apiKey','in':'cookie','name':'skillsprint_browser_session'}},'schemas':schemas}}
 output=Path(__file__).resolve().parents[1]/'internal/docs/openapi.json'
 output.write_text(json.dumps(spec,ensure_ascii=False,indent=2)+'\n')
 print(f'{len(paths)} paths, {sum(len(p) for p in paths.values())} operations -> {output}')

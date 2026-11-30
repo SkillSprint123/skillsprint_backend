@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"skillsprint_back/internal/auth"
 	"skillsprint_back/internal/docs"
 	"skillsprint_back/internal/handler"
 	"skillsprint_back/internal/httpx"
@@ -21,10 +22,7 @@ func RoutesWithConfig(engine *gin.Engine, db *sql.DB, cfg Config) {
 	docs.Register(engine)
 	engine.GET("/health", h.Health)
 
-	accounts := engine.Group("/api/auth", func(c *gin.Context) {
-		c.Header("Cache-Control", "no-store")
-		c.Next()
-	})
+	accounts := engine.Group("/api/auth", noStore)
 	accounts.POST("/register", h.Register)
 	accounts.POST("/login", h.Login)
 	accounts.DELETE("/session", h.Logout)
@@ -44,5 +42,21 @@ func RoutesWithConfig(engine *gin.Engine, db *sql.DB, cfg Config) {
 	registerProgressRoutes(api, h)
 	registerOverviewRoutes(api, h)
 
+	browserAccounts := engine.Group(auth.BrowserPath+"/auth", noStore)
+	browserAccounts.POST("/register", h.RegisterBrowser)
+	browserAccounts.POST("/login", h.LoginBrowser)
+	browserAccounts.DELETE("/session", h.LogoutBrowser)
+
+	browser := engine.Group(auth.BrowserPath, noStore, middleware.AuthenticateBrowser(store), middleware.RequireUser)
+	browser.GET("/me", h.MeBrowser)
+	registerOverviewRoutes(browser, h)
+	registerGoalRoutes(browser, h)
+	registerInterviewRoutes(browser, h)
+
 	engine.NoRoute(func(c *gin.Context) { httpx.Error(c, 404, "Route not found") })
+}
+
+func noStore(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Next()
 }

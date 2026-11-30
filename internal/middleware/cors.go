@@ -2,32 +2,54 @@ package middleware
 
 import (
 	"net/http"
-	"skillsprint_back/internal/httpx"
+	"slices"
+	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"skillsprint_back/internal/auth"
+	"skillsprint_back/internal/httpx"
 )
+
+const browserRequestHeader = "X-SkillSprint-Request"
 
 func CORS(allowedOrigins []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		path := c.Request.URL.Path
+		browser := path == auth.BrowserPath || strings.HasPrefix(path, auth.BrowserPath+"/")
 		origin := c.GetHeader("Origin")
-		if origin != "" {
-			c.Header("Vary", "Origin")
-			for _, allowed := range allowedOrigins {
-				if origin == allowed {
-					c.Header("Access-Control-Allow-Origin", origin)
-					c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type")
-					c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-					break
-				}
+		allowed := origin != "" && slices.Contains(allowedOrigins, origin)
+		if browser || origin != "" {
+			c.Writer.Header().Add("Vary", "Origin")
+		}
+		if allowed {
+			c.Header("Access-Control-Allow-Origin", origin)
+			c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+			if browser {
+				c.Header("Access-Control-Allow-Credentials", "true")
+				c.Header("Access-Control-Allow-Headers", "Content-Type, "+browserRequestHeader)
+			} else {
+				c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type")
 			}
 		}
-		if c.Request.Method == http.MethodOptions {
-			if origin != "" && c.Writer.Header().Get("Access-Control-Allow-Origin") == "" {
-				httpx.Abort(c, 403, "Origin not allowed")
+		switch c.Request.Method {
+		case http.MethodOptions:
+			if origin != "" && !allowed {
+				httpx.Abort(c, http.StatusForbidden, "Origin not allowed")
 			} else {
-				c.AbortWithStatus(204)
+				c.AbortWithStatus(http.StatusNoContent)
 			}
 			return
+		case http.MethodGet, http.MethodHead:
+		default:
+			if browser && !allowed {
+				httpx.Abort(c, http.StatusForbidden, "Origin not allowed")
+				return
+			}
+			if browser && c.GetHeader(browserRequestHeader) != "1" {
+				httpx.Abort(c, http.StatusForbidden, browserRequestHeader+" must be 1")
+				return
+			}
 		}
 		c.Next()
 	}

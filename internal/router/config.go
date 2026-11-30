@@ -13,6 +13,6 @@ type Config struct {
 	GigaChat             interview.Provider
 	AllowedOrigins       []string
 	// Authenticate must verify credentials and establish the model.User principal.
-	// Keep nil to use the built-in Bearer authentication middleware.
+	// This applies to /api; /api/browser always uses the session cookie.
 	Authenticate gin.HandlerFunc
 }
