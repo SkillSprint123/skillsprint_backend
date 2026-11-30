@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"skillsprint_back/internal/model"
 )
 
 type transportFunc func(*http.Request) (*http.Response, error)
@@ -46,12 +48,23 @@ func TestGigaChatOAuthRefreshAndStructuredEvaluation(t *testing.T) {
 		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer token" {
 			t.Error("invalid completion request")
 		}
+		var payload completionRequest
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode completion request: %v", err)
+		}
+		if payload.Model != "GigaChat-2" {
+			t.Errorf("default model = %q, want GigaChat-2", payload.Model)
+		}
+		format := payload.ResponseFormat
+		if format == nil || format.Type != "json_schema" || !format.Strict || !strings.Contains(string(format.Schema), `"score"`) {
+			t.Errorf("expected a strict evaluation schema, got %+v", format)
+		}
 		if calls == 1 {
 			return reply(401, map[string]string{"error": "expired"}), nil
 		}
 		return reply(200, completion("```json\n{\"feedback\":\"Хороший пример; уточни ограничения.\",\"score\":82}\n```")), nil
 	})}
-	provider, err := NewGigaChat(GigaChatConfig{Credentials: "secret", BaseURL: "http://test/v1", OAuthURL: "http://test/oauth", Client: client})
+	provider, err := NewGigaChat(GigaChatConfig{Credentials: "secret", OAuthURL: "http://test/oauth", Client: client})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +78,69 @@ func TestGigaChatOAuthRefreshAndStructuredEvaluation(t *testing.T) {
 	}
 	if oauth != 2 || calls != 3 {
 		t.Fatalf("cache/refresh: oauth=%d calls=%d", oauth, calls)
+	}
+}
+
+func TestGigaChatCloudRu(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Method != http.MethodPost || r.URL.String() != "https://foundation-models.api.cloud.ru/v1/chat/completions" {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		if r.Header.Get("Authorization") != "Bearer cloud-secret" {
+			t.Fatal("expected Cloud.ru API key as Bearer authorization")
+		}
+		var payload struct {
+			Model       string          `json:"model"`
+			Format      json.RawMessage `json:"response_format"`
+			ChatOptions struct {
+				Reasoning *bool `json:"reasoning"`
+			} `json:"chat_template_kwargs"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.Model != "GigaChat/GigaChat-4-708B-A41" || len(payload.Format) != 0 {
+			t.Fatalf("unexpected Cloud.ru model or response format: %+v", payload)
+		}
+		if payload.ChatOptions.Reasoning == nil || *payload.ChatOptions.Reasoning {
+			t.Fatal("expected instant mode")
+		}
+		switch calls {
+		case 1:
+			return reply(http.StatusOK, completion(`{"questions":["Что такое роутинг?","Как работает middleware?","Для чего нужен context?"]}`)), nil
+		case 2:
+			return reply(http.StatusOK, completion(`{"feedback":"Приведи пример","score":82}`)), nil
+		case 3:
+			return reply(http.StatusUnauthorized, nil), nil
+		default:
+			t.Fatalf("unexpected retry with a static key")
+			return nil, nil
+		}
+	})}
+	provider, err := NewGigaChat(GigaChatConfig{
+		CloudAPIKey: "cloud-secret",
+		Credentials: "old-oauth-secret",
+		BaseURL:     "https://api.giga.chat/v1",
+		Model:       "GigaChat-2",
+		Client:      client,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	questions, err := provider.Questions(ctx, model.GoalSettings{Role: "Go"})
+	if err != nil || len(questions) != 3 {
+		t.Fatalf("questions=%v err=%v", questions, err)
+	}
+	result, err := provider.Evaluate(ctx, questions[0], "Отвечаю")
+	if err != nil || result.Score == nil || *result.Score != 82 {
+		t.Fatalf("evaluation=%+v err=%v", result, err)
+	}
+	_, err = provider.Evaluate(ctx, questions[0], "Отвечаю")
+	if !errors.Is(err, ErrUnavailable) || calls != 3 {
+		t.Fatalf("expected one unauthorized request, got calls=%d err=%v", calls, err)
 	}
 }
 

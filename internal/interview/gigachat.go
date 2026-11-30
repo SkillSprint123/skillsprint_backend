@@ -19,33 +19,50 @@ import (
 )
 
 type GigaChat struct {
-	config  GigaChatConfig
-	client  *http.Client
-	mu      sync.Mutex
-	token   string
-	expires time.Time
+	config           GigaChatConfig
+	client           *http.Client
+	structuredOutput bool
+	mu               sync.Mutex
+	token            string
+	expires          time.Time
 }
 
 func NewGigaChat(c GigaChatConfig) (*GigaChat, error) {
-	if c.Credentials == "" {
-		return nil, fmt.Errorf("GIGACHAT_CREDENTIALS is required")
+	var urls []string
+	if c.CloudAPIKey != "" {
+		c = GigaChatConfig{
+			CloudAPIKey: c.CloudAPIKey,
+			BaseURL:     "https://foundation-models.api.cloud.ru/v1",
+			Model:       "GigaChat/GigaChat-4-708B-A41",
+			Client:      c.Client,
+		}
+		urls = []string{c.BaseURL}
+	} else {
+		if c.Credentials == "" {
+			return nil, fmt.Errorf("CLOUDRU_API_KEY or GIGACHAT_CREDENTIALS is required")
+		}
+		if c.Scope == "" {
+			c.Scope = "GIGACHAT_API_PERS"
+		}
+		if c.Model == "" {
+			c.Model = "GigaChat-2"
+		}
+		if c.BaseURL == "" {
+			c.BaseURL = "https://api.giga.chat/v1"
+		}
+		if c.OAuthURL == "" {
+			c.OAuthURL = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
+		}
+		urls = []string{c.BaseURL, c.OAuthURL}
 	}
-	if c.Scope == "" {
-		c.Scope = "GIGACHAT_API_PERS"
-	}
-	if c.Model == "" {
-		c.Model = "GigaChat"
-	}
-	if c.BaseURL == "" {
-		c.BaseURL = "https://api.giga.chat/v1"
-	}
-	if c.OAuthURL == "" {
-		c.OAuthURL = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
-	}
-	for _, raw := range []string{c.BaseURL, c.OAuthURL} {
+	structuredOutput := false
+	for _, raw := range urls {
 		u, err := url.Parse(raw)
 		if err != nil || u.Host == "" || (u.Scheme != "https" && c.Client == nil) {
 			return nil, fmt.Errorf("GigaChat URLs must use HTTPS")
+		}
+		if raw == c.BaseURL {
+			structuredOutput = strings.EqualFold(u.Hostname(), "api.giga.chat")
 		}
 	}
 	client := c.Client
@@ -65,18 +82,51 @@ func NewGigaChat(c GigaChatConfig) (*GigaChat, error) {
 			}
 			transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
 		}
-		client = &http.Client{Timeout: 40 * time.Second, Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+		client = &http.Client{
+			Timeout:   40 * time.Second,
+			Transport: transport,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
 	}
-	return &GigaChat{config: c, client: client}, nil
+	return &GigaChat{config: c, client: client, structuredOutput: structuredOutput}, nil
 }
-func (g *GigaChat) complete(ctx context.Context, system, user string, target any) error {
-	payload, _ := json.Marshal(completionRequest{Model: g.config.Model, Stream: false, Temperature: 0.3, MaxTokens: 1500, Messages: []chatMessage{{Role: "system", Content: system}, {Role: "user", Content: user}}})
-	for attempt := 0; attempt < 2; attempt++ {
+
+func (g *GigaChat) complete(ctx context.Context, system, user, schema string, target any) error {
+	request := completionRequest{
+		Model:       g.config.Model,
+		Temperature: 0.3,
+		MaxTokens:   1500,
+		Messages: []chatMessage{
+			{Role: "system", Content: system},
+			{Role: "user", Content: user},
+		},
+	}
+	if g.structuredOutput {
+		request.ResponseFormat = &completionFormat{
+			Type:   "json_schema",
+			Schema: json.RawMessage(schema),
+			Strict: true,
+		}
+	}
+	if g.config.CloudAPIKey != "" {
+		request.ChatTemplate = &chatTemplateOptions{Reasoning: false}
+	}
+	payload, err := json.Marshal(request)
+	if err != nil {
+		return err
+	}
+	for attempt := range 2 {
 		token, err := g.accessToken(ctx)
 		if err != nil {
 			return err
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(g.config.BaseURL, "/")+"/chat/completions", bytes.NewReader(payload))
+		req, err := http.NewRequestWithContext(
+			ctx, http.MethodPost,
+			strings.TrimRight(g.config.BaseURL, "/")+"/chat/completions",
+			bytes.NewReader(payload),
+		)
 		if err != nil {
 			return err
 		}
@@ -86,7 +136,7 @@ func (g *GigaChat) complete(ctx context.Context, system, user string, target any
 		if err != nil {
 			return fmt.Errorf("%w: completion connection failed", ErrUnavailable)
 		}
-		if resp.StatusCode == 401 && attempt == 0 {
+		if resp.StatusCode == 401 && attempt == 0 && g.config.CloudAPIKey == "" {
 			resp.Body.Close()
 			g.mu.Lock()
 			if g.token == token {
@@ -119,10 +169,11 @@ func (g *GigaChat) complete(ctx context.Context, system, user string, target any
 	}
 	return ErrUnavailable
 }
+
 func (g *GigaChat) Questions(ctx context.Context, goal model.GoalSettings) ([]string, error) {
 	var result generatedQuestions
 	user, _ := json.Marshal(goal)
-	err := g.complete(ctx, questionPrompt, string(user), &result)
+	err := g.complete(ctx, questionPrompt, string(user), questionSchema, &result)
 	if err != nil {
 		return nil, err
 	}
@@ -137,14 +188,16 @@ func (g *GigaChat) Questions(ctx context.Context, goal model.GoalSettings) ([]st
 	}
 	return result.Questions, nil
 }
+
 func (g *GigaChat) Evaluate(ctx context.Context, question, answer string) (Evaluation, error) {
 	var result Evaluation
 	user, _ := json.Marshal(evaluationInput{Question: question, Answer: answer})
-	err := g.complete(ctx, evaluationPrompt, string(user), &result)
+	err := g.complete(ctx, evaluationPrompt, string(user), evaluationSchema, &result)
 	if err != nil {
 		return result, err
 	}
-	if result.Score == nil || *result.Score < 0 || *result.Score > 100 || strings.TrimSpace(result.Feedback) == "" || len([]rune(result.Feedback)) > 8000 {
+	if result.Score == nil || *result.Score < 0 || *result.Score > 100 ||
+		strings.TrimSpace(result.Feedback) == "" || len([]rune(result.Feedback)) > 8000 {
 		return Evaluation{}, ErrUnavailable
 	}
 	return result, nil

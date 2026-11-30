@@ -90,14 +90,14 @@ func Run(ctx context.Context, cfg config.Config, options Options) error {
 		}
 		log.Printf("Development authentication enabled for user %d; bind to localhost", cfg.DevelopmentUserID)
 	}
-	if cfg.GigaChat.Credentials != "" {
+	if cfg.GigaChat.CloudAPIKey != "" || cfg.GigaChat.Credentials != "" {
 		httpConfig.GigaChat, err = interview.NewGigaChat(cfg.GigaChat)
 		if err != nil {
 			return err
 		}
 	}
 	if cfg.DefaultInterviewMode == "gigachat" && httpConfig.GigaChat == nil {
-		return fmt.Errorf("GIGACHAT_CREDENTIALS is required for INTERVIEW_MODE=gigachat")
+		return fmt.Errorf("CLOUDRU_API_KEY or GIGACHAT_CREDENTIALS is required for INTERVIEW_MODE=gigachat")
 	}
 	engine := gin.New()
 	engine.Use(gin.Logger(), gin.Recovery())

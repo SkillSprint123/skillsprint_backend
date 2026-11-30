@@ -5,6 +5,7 @@ services:
       DATABASE_URL: "postgres://skillsprint:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.docker}@db:5432/skillsprint?sslmode=disable"
       INTERVIEW_MODE: "${INTERVIEW_MODE:-demo}"
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-}"
+      CLOUDRU_API_KEY: "${CLOUDRU_API_KEY:-}"
       GIGACHAT_CREDENTIALS: "${GIGACHAT_CREDENTIALS:-}"
       GIGACHAT_SCOPE: "${GIGACHAT_SCOPE:-}"
       GIGACHAT_MODEL: "${GIGACHAT_MODEL:-}"

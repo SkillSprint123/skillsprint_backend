@@ -3,6 +3,8 @@
 .env.*
 !.env.example
 !.env.docker.example
+/compose.override.yaml
+/certs/russian-trusted-root-ca.pem
 /skillsprint_back
 *.test
 coverage.out

@@ -40,7 +40,8 @@ func (h *Handler) PutGoal(c *gin.Context) {
 	}
 	date, err := time.Parse("2006-01-02", input.InterviewDate)
 	today, _ := time.Parse("2006-01-02", time.Now().In(model.Location(httpx.CurrentUser(c))).Format("2006-01-02"))
-	if !validRole(input.Role) || !validLevels(input.CurrentLevel, input.TargetLevel) || err != nil || date.Before(today) || input.DailyMinutes < 5 || input.DailyMinutes > 480 {
+	if !validRole(input.Role) || !validLevels(input.CurrentLevel, input.TargetLevel) ||
+		err != nil || date.Before(today) || input.DailyMinutes < 5 || input.DailyMinutes > 480 {
 		httpx.Error(c, 400, "Invalid goal: check role, levels, future date and daily_minutes (5..480)")
 		return
 	}

@@ -13,6 +13,9 @@ import (
 )
 
 func (g *GigaChat) accessToken(ctx context.Context) (string, error) {
+	if g.config.CloudAPIKey != "" {
+		return g.config.CloudAPIKey, nil
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.token != "" && time.Now().Add(time.Minute).Before(g.expires) {

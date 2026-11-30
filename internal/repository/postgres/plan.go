@@ -59,6 +59,9 @@ func (s Store) Plan(ctx context.Context, u model.User) (model.Plan, error) {
 
 func (s Store) SetTaskCompleted(ctx context.Context, u model.User, id int64, completed bool) (model.PlanTask, error) {
 	var t model.PlanTask
-	err := s.DB.QueryRowContext(ctx, query.SetTaskCompleted, id, u.ID, completed).Scan(&t.ID, &t.Topic, &t.Title, &t.Kind, &t.EstimatedMinutes, &t.ScheduledDate, &t.Completed, &t.CompletedAt)
+	err := s.DB.QueryRowContext(ctx, query.SetTaskCompleted, id, u.ID, completed).Scan(
+		&t.ID, &t.Topic, &t.Title, &t.Kind, &t.EstimatedMinutes,
+		&t.ScheduledDate, &t.Completed, &t.CompletedAt,
+	)
 	return t, normalizeError(err)
 }

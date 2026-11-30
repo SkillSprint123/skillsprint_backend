@@ -1,5 +1,7 @@
 package interview
 
+import "encoding/json"
+
 type oauthResponse struct {
 	AccessToken string `json:"access_token"`
 	ExpiresAt   int64  `json:"expires_at"`
@@ -9,11 +11,23 @@ type chatMessage struct {
 	Content string `json:"content"`
 }
 type completionRequest struct {
-	Model       string        `json:"model"`
-	Stream      bool          `json:"stream"`
-	Temperature float64       `json:"temperature"`
-	MaxTokens   int           `json:"max_tokens"`
-	Messages    []chatMessage `json:"messages"`
+	Model          string               `json:"model"`
+	Stream         bool                 `json:"stream"`
+	Temperature    float64              `json:"temperature"`
+	MaxTokens      int                  `json:"max_tokens"`
+	Messages       []chatMessage        `json:"messages"`
+	ResponseFormat *completionFormat    `json:"response_format,omitempty"`
+	ChatTemplate   *chatTemplateOptions `json:"chat_template_kwargs,omitempty"`
+}
+
+type chatTemplateOptions struct {
+	Reasoning bool `json:"reasoning"`
+}
+
+type completionFormat struct {
+	Type   string          `json:"type"`
+	Schema json.RawMessage `json:"schema"`
+	Strict bool            `json:"strict"`
 }
 
 type completionChoice struct {

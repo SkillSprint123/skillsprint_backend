@@ -33,7 +33,9 @@ func (h *Handler) PatchStudy(c *gin.Context) {
 	if !httpx.BindJSON(c, &input) {
 		return
 	}
-	if input.Sequence <= 0 || input.ActiveSeconds == nil || *input.ActiveSeconds < 0 || *input.ActiveSeconds > 300 || (*input.ActiveSeconds == 0 && !input.Completed) {
+	if input.Sequence <= 0 || input.ActiveSeconds == nil ||
+		*input.ActiveSeconds < 0 || *input.ActiveSeconds > 300 ||
+		(*input.ActiveSeconds == 0 && !input.Completed) {
 		httpx.Error(c, 400, "sequence and active_seconds (1..300; 0 only to finish) are required")
 		return
 	}

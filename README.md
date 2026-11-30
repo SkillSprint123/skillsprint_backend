@@ -265,38 +265,67 @@ AI-сгенерированная программа. Уровень и дата
 
 ### Запуск с GigaChat
 
-Задай `INTERVIEW_MODE=gigachat` и `GIGACHAT_CREDENTIALS` в локальном окружении
-сервера. Для GoLand используй `.env` в корне проекта или **Environment variables**
-локальной конфигурации запуска. Для Docker Compose используй `.env.docker` и
-перезапусти API командой `docker compose --env-file .env.docker up -d --build --wait`.
+#### GigaChat 4 через Cloud.ru
+
+Создай API-ключ в **Cloud.ru → AI Factory → Foundation Models → API-ключи** и
+сохрани значение **Key Secret**. Добавь эти настройки в `.env.docker` для Compose
+или в `.env` для GoLand. В GoLand их также можно указать в **Environment variables**
+локальной конфигурации запуска. [Создание API-ключа Cloud.ru](https://cloud.ru/docs/foundation-models/ug/topics/guides__api-keys-create)
+
+```dotenv
+INTERVIEW_MODE=gigachat
+CLOUDRU_API_KEY=YOUR_KEY_SECRET
+```
+
+При наличии `CLOUDRU_API_KEY` сервер использует `GigaChat/GigaChat-4-708B-A41`
+через Foundation Models. Для этого подключения достаточно ключа Cloud.ru.
+[Каталог моделей](https://cloud.ru/products/evolution-ai-factory/catalog-foundation-models)
+
+Перезапусти сервер в GoLand или выполни в Docker Compose:
+
+```sh
+docker compose --env-file .env.docker up -d --build --wait
+```
+
+#### Прямое подключение к API GigaChat
+
+Чтобы использовать прямое подключение, оставь `CLOUDRU_API_KEY` пустым и задай
+`INTERVIEW_MODE=gigachat` и `GIGACHAT_CREDENTIALS` в локальном окружении сервера.
 
 В `GIGACHAT_CREDENTIALS` укажи готовый ключ авторизации Base64 из кабинета
 GigaChat. Go сам добавляет префикс `Basic` и получает OAuth-токен. Токен
 кешируется и обновляется до истечения, а при ответе 401 запрашивается заново
 один раз. При пустом ключе сервер с `INTERVIEW_MODE=gigachat` сообщает об
 ошибке при запуске. По умолчанию используются `GIGACHAT_SCOPE=GIGACHAT_API_PERS`
-и `GIGACHAT_MODEL=GigaChat`. Для подключения с другими настройками укажи
-scope и идентификатор модели своего проекта.
-[Авторизация GigaChat](https://developers.sber.ru/docs/ru/gigachat/api/reference/rest/gigachat-api)
+и `GIGACHAT_MODEL=GigaChat-2`. Если в локальных настройках остался
+`GIGACHAT_MODEL=GigaChat` и сервис отвечает 404, укажи `GigaChat-2`.
+Для других настроек укажи scope и идентификатор доступной модели.
+[Авторизация GigaChat](https://developers.sber.ru/docs/ru/gigachat/api/reference/rest/gigachat-api) · [Выбор модели](https://developers.sber.ru/docs/ru/gigachat/guides/selecting-a-model)
 
-Проверка TLS для OAuth и запросов к модели включена. Если нужный корневой
-сертификат отсутствует в системном хранилище, `GIGACHAT_CA_FILE` добавляет
-сертификаты из указанного PEM к системным. В GoLand укажи абсолютный путь
-на своей машине. В Compose локальный файл `compose.gigachat-ca.yaml`
-подключает PEM для чтения процессом API.
+Для OAuth и запросов к модели нужен корневой сертификат НУЦ Минцифры.
+Если его нет в системном хранилище, скачай официальный PEM и укажи путь
+в `GIGACHAT_CA_FILE`. В GoLand используй абсолютный путь. Для Docker сохрани
+PEM в `certs/russian-trusted-root-ca.pem` и создай рядом с `compose.yaml`
+локальный `compose.override.yaml`. [Сертификаты GigaChat](https://developers.sber.ru/docs/ru/gigachat/certificates)
 
 ```yaml
 services:
   api:
+    environment:
+      GIGACHAT_CA_FILE: /run/gigachat/root-ca.pem
     volumes:
-      - /absolute/path/to/root-ca.pem:/run/gigachat/root-ca.pem:ro
+      - type: bind
+        source: ./certs/russian-trusted-root-ca.pem
+        target: /run/gigachat/root-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
 ```
 
-Укажи `GIGACHAT_CA_FILE=/run/gigachat/root-ca.pem` в `.env.docker`.
-Команда запуска использует оба файла Compose.
+Docker Compose автоматически подключает файл при обычном запуске.
 
 ```sh
-docker compose --env-file .env.docker -f compose.yaml -f compose.gigachat-ca.yaml up -d --build --wait
+docker compose --env-file .env.docker up -d --build --wait
 ```
 
 ### HTTP-контракт
@@ -308,6 +337,8 @@ docker compose --env-file .env.docker -f compose.yaml -f compose.gigachat-ca.yam
 
 Успешный запуск возвращает 201 и три вопроса. `GET /api/interview-sessions/latest`
 восстанавливает последнюю начатую сессию, включая завершённую.
+Режим сохраняется при создании сессии. После смены `INTERVIEW_MODE` начни
+новую сессию, чтобы получить вопросы и оценки GigaChat.
 `GET /api/interview-sessions/{id}` восстанавливает сессию по ID. При запросах
 из браузера эти же маршруты доступны с префиксом `/api/browser` вместо `/api`.
 
@@ -396,9 +427,10 @@ SQL-файлы схемы находятся в `internal/database/migrations`, 
 | `DEV_USER_ID` | Выключен; локальный вход без токена |
 | `SKILLSPRINT_BOOTSTRAP_TOKEN` | Токен для команды `--create-user`, минимум 32 символа |
 | `INTERVIEW_MODE` | `demo` |
+| `CLOUDRU_API_KEY` | API-ключ Foundation Models для GigaChat 4 |
 | `GIGACHAT_CREDENTIALS` | Ключ авторизации GigaChat |
 | `GIGACHAT_SCOPE` | `GIGACHAT_API_PERS` |
-| `GIGACHAT_MODEL` | `GigaChat` |
+| `GIGACHAT_MODEL` | `GigaChat-2` |
 | `GIGACHAT_BASE_URL` | `https://api.giga.chat/v1` |
 | `GIGACHAT_OAUTH_URL` | `https://ngw.devices.sberbank.ru:9443/api/v2/oauth` |
 | `GIGACHAT_CA_FILE` | Дополнительные доверенные CA в PEM |

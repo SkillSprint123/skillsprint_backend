@@ -11,7 +11,13 @@ import (
 )
 
 func (s Store) Progress(ctx context.Context, u model.User, from, to time.Time) (model.Progress, error) {
-	p := model.Progress{From: from.Format("2006-01-02"), To: to.Format("2006-01-02"), Timezone: u.Timezone, Days: []model.DailyActivity{}, Topics: []model.TopicProgress{}}
+	p := model.Progress{
+		From:     from.Format("2006-01-02"),
+		To:       to.Format("2006-01-02"),
+		Timezone: u.Timezone,
+		Days:     []model.DailyActivity{},
+		Topics:   []model.TopicProgress{},
+	}
 	err := s.DB.QueryRowContext(ctx, query.ProgressSummary, u.ID).Scan(&p.Summary.TotalAttempts, &p.Summary.CorrectAttempts, &p.Summary.QuestionsCompleted)
 	if err != nil {
 		return p, err

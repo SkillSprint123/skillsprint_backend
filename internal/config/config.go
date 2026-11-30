@@ -35,6 +35,7 @@ func Load() (Config, error) {
 		BootstrapToken:       os.Getenv("SKILLSPRINT_BOOTSTRAP_TOKEN"),
 		DefaultInterviewMode: os.Getenv("INTERVIEW_MODE"),
 		GigaChat: interview.GigaChatConfig{
+			CloudAPIKey: os.Getenv("CLOUDRU_API_KEY"),
 			Credentials: os.Getenv("GIGACHAT_CREDENTIALS"),
 			Scope:       os.Getenv("GIGACHAT_SCOPE"),
 			Model:       os.Getenv("GIGACHAT_MODEL"),
