@@ -14,13 +14,14 @@ import (
 )
 
 type Config struct {
-	DatabaseURL          string
-	HTTPAddr             string
-	BootstrapToken       string
-	DevelopmentUserID    int64
-	DefaultInterviewMode string
-	AllowedOrigins       []string
-	GigaChat             interview.GigaChatConfig
+	DatabaseURL              string
+	HTTPAddr                 string
+	BootstrapToken           string
+	DevelopmentUserID        int64
+	DefaultInterviewMode     string
+	AllowedOrigins           []string
+	PartitionBrowserSessions bool
+	GigaChat                 interview.GigaChatConfig
 }
 
 func Load() (Config, error) {
@@ -64,6 +65,13 @@ func Load() (Config, error) {
 		if origin = strings.TrimSpace(origin); origin != "" {
 			cfg.AllowedOrigins = append(cfg.AllowedOrigins, origin)
 		}
+	}
+	if raw := os.Getenv("BROWSER_SESSION_PARTITIONED"); raw != "" {
+		partitioned, err := strconv.ParseBool(raw)
+		if err != nil {
+			return cfg, fmt.Errorf("invalid BROWSER_SESSION_PARTITIONED: use true or false")
+		}
+		cfg.PartitionBrowserSessions = partitioned
 	}
 	return cfg, nil
 }

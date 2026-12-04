@@ -8,10 +8,11 @@ import (
 
 // Config contains dependencies and HTTP integration settings, not environment parsing.
 type Config struct {
-	DevelopmentUserID    int64
-	DefaultInterviewMode string
-	GigaChat             interview.Provider
-	AllowedOrigins       []string
+	DevelopmentUserID        int64
+	DefaultInterviewMode     string
+	GigaChat                 interview.Provider
+	AllowedOrigins           []string
+	PartitionBrowserSessions bool
 	// Authenticate must verify credentials and establish the model.User principal.
 	// This applies to /api; /api/browser always uses the session cookie.
 	Authenticate gin.HandlerFunc

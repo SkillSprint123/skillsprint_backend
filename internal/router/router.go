@@ -17,7 +17,8 @@ func Routes(engine *gin.Engine, db *sql.DB) { RoutesWithConfig(engine, db, Confi
 
 func RoutesWithConfig(engine *gin.Engine, db *sql.DB, cfg Config) {
 	store := postgres.Store{DB: db}
-	h := handler.New(store, cfg.DefaultInterviewMode, cfg.GigaChat)
+	browserSessions := auth.BrowserSessions{Partitioned: cfg.PartitionBrowserSessions}
+	h := handler.New(store, cfg.DefaultInterviewMode, cfg.GigaChat, browserSessions)
 	engine.Use(middleware.RequestLimits(), middleware.CORS(cfg.AllowedOrigins))
 	docs.Register(engine)
 	engine.GET("/health", h.Health)
@@ -47,7 +48,7 @@ func RoutesWithConfig(engine *gin.Engine, db *sql.DB, cfg Config) {
 	browserAccounts.POST("/login", h.LoginBrowser)
 	browserAccounts.DELETE("/session", h.LogoutBrowser)
 
-	browser := engine.Group(auth.BrowserPath, noStore, middleware.AuthenticateBrowser(store), middleware.RequireUser)
+	browser := engine.Group(auth.BrowserPath, noStore, middleware.AuthenticateBrowser(store, browserSessions), middleware.RequireUser)
 	browser.GET("/me", h.MeBrowser)
 	registerOverviewRoutes(browser, h)
 	registerGoalRoutes(browser, h)

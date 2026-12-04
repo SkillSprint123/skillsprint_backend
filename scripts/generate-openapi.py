@@ -114,7 +114,11 @@ op('/api/overview','get','Overview','getOverview','Все данные экра�
 
 browser_request = param('X-SkillSprint-Request', string(enum=['1']), 'header', True)
 browser_forbidden = dict(error_responses['403'], description='Origin отсутствует или не разрешён либо X-SkillSprint-Request не равен 1')
-set_cookie = {'Set-Cookie': {'description': 'HttpOnly cookie с SameSite=Strict, Path=/api/browser и Secure для HTTPS.', 'schema': string()}}
+set_cookie = {'Set-Cookie': {
+    'description': 'HttpOnly cookie с Path=/api/browser. По умолчанию SameSite=Strict и Secure для HTTPS. '
+                   'При BROWSER_SESSION_PARTITIONED=true используются SameSite=None, Secure и Partitioned.',
+    'schema': string(),
+}}
 for path in ('/auth/register', '/auth/login', '/auth/session', '/me', '/overview', '/goal',
              '/interview-sessions', '/interview-sessions/latest', '/interview-sessions/{id}',
              '/interview-sessions/{id}/answers'):

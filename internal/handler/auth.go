@@ -36,7 +36,7 @@ func (h *Handler) Register(c *gin.Context) {
 }
 
 func (h *Handler) RegisterBrowser(c *gin.Context) {
-	h.register(c, writeBrowserSession)
+	h.register(c, h.writeBrowserSession)
 }
 
 func (h *Handler) register(c *gin.Context, writeSession func(*gin.Context, int, model.User, string)) {
@@ -84,7 +84,7 @@ func (h *Handler) Login(c *gin.Context) {
 }
 
 func (h *Handler) LoginBrowser(c *gin.Context) {
-	h.login(c, writeBrowserSession)
+	h.login(c, h.writeBrowserSession)
 }
 
 func (h *Handler) login(c *gin.Context, writeSession func(*gin.Context, int, model.User, string)) {
@@ -122,10 +122,10 @@ func (h *Handler) Logout(c *gin.Context) {
 }
 
 func (h *Handler) LogoutBrowser(c *gin.Context) {
-	if !h.revokeSession(c, auth.BrowserSessionToken(c.Request)) {
+	if !h.revokeSession(c, h.browserSessions.Token(c.Request)) {
 		return
 	}
-	auth.SetBrowserSession(c.Writer, c.Request, "")
+	h.browserSessions.Set(c.Writer, c.Request, "")
 	c.Status(http.StatusNoContent)
 }
 
@@ -148,7 +148,7 @@ func writeSession(c *gin.Context, status int, user model.User, token string) {
 	})
 }
 
-func writeBrowserSession(c *gin.Context, status int, user model.User, token string) {
-	auth.SetBrowserSession(c.Writer, c.Request, token)
+func (h *Handler) writeBrowserSession(c *gin.Context, status int, user model.User, token string) {
+	h.browserSessions.Set(c.Writer, c.Request, token)
 	writeBrowserUser(c, status, user)
 }

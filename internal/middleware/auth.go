@@ -38,9 +38,9 @@ func Authenticate(store postgres.Store, developmentUserID int64) gin.HandlerFunc
 	}
 }
 
-func AuthenticateBrowser(store postgres.Store) gin.HandlerFunc {
+func AuthenticateBrowser(store postgres.Store, sessions auth.BrowserSessions) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		token := auth.BrowserSessionToken(c.Request)
+		token := sessions.Token(c.Request)
 		if token == "" {
 			httpx.Abort(c, 401, "Authentication required")
 			return

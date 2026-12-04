@@ -8,11 +8,12 @@ import (
 
 func TestLoadDotEnv(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		file      string
-		envURL    string
-		wantURL   string
-		wantError string
+		name        string
+		file        string
+		envURL      string
+		wantURL     string
+		partitioned bool
+		wantError   string
 	}{
 		{
 			name:    "loads local file",
@@ -31,6 +32,19 @@ func TestLoadDotEnv(t *testing.T) {
 			wantURL: "postgres://environment/test",
 		},
 		{
+			name:        "partitioned browser sessions",
+			file:        "BROWSER_SESSION_PARTITIONED=true\n",
+			envURL:      "postgres://environment/test",
+			wantURL:     "postgres://environment/test",
+			partitioned: true,
+		},
+		{
+			name:      "invalid browser session mode",
+			file:      "BROWSER_SESSION_PARTITIONED=yes\n",
+			envURL:    "postgres://environment/test",
+			wantError: "invalid BROWSER_SESSION_PARTITIONED",
+		},
+		{
 			name:      "missing configuration",
 			wantError: "DATABASE_URL is required",
 		},
@@ -42,7 +56,7 @@ func TestLoadDotEnv(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
-			for _, key := range []string{"DATABASE_URL", "HTTP_ADDR", "DEV_USER_ID", "INTERVIEW_MODE"} {
+			for _, key := range []string{"DATABASE_URL", "HTTP_ADDR", "DEV_USER_ID", "INTERVIEW_MODE", "BROWSER_SESSION_PARTITIONED"} {
 				t.Setenv(key, "")
 				if err := os.Unsetenv(key); err != nil {
 					t.Fatal(err)
@@ -71,6 +85,9 @@ func TestLoadDotEnv(t *testing.T) {
 			}
 			if cfg.DatabaseURL != tc.wantURL {
 				t.Fatal("unexpected database configuration")
+			}
+			if cfg.PartitionBrowserSessions != tc.partitioned {
+				t.Fatal("unexpected browser session mode")
 			}
 			if tc.name == "loads local file" && cfg.HTTPAddr != "127.0.0.1:9090" {
 				t.Fatal("HTTP_ADDR was not loaded from .env")

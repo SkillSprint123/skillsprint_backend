@@ -81,9 +81,22 @@ func TestBrowserCORS(t *testing.T) {
 }
 
 func TestBrowserAccountSessionsIntegration(t *testing.T) {
+	t.Run("same site", func(t *testing.T) {
+		testBrowserAccountSessions(t, "http://localhost:8080", browserOrigin, false)
+	})
+	t.Run("cross site", func(t *testing.T) {
+		testBrowserAccountSessions(t, "https://api.example.test", "https://app.example.org", true)
+	})
+}
+
+func testBrowserAccountSessions(t *testing.T, apiOrigin, frontendOrigin string, partitioned bool) {
+	t.Helper()
 	db := newTestDatabase(t)
 	engine := gin.New()
-	router.RoutesWithConfig(engine, db, router.Config{AllowedOrigins: []string{browserOrigin}})
+	router.RoutesWithConfig(engine, db, router.Config{
+		AllowedOrigins:           []string{frontendOrigin},
+		PartitionBrowserSessions: partitioned,
+	})
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -91,8 +104,8 @@ func TestBrowserAccountSessionsIntegration(t *testing.T) {
 	request := func(method, path, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		path = browserAPI + path
-		req := httptest.NewRequest(method, "http://localhost:8080"+path, strings.NewReader(body))
-		req.Header.Set("Origin", browserOrigin)
+		req := httptest.NewRequest(method, apiOrigin+path, strings.NewReader(body))
+		req.Header.Set("Origin", frontendOrigin)
 		if method != http.MethodGet {
 			req.Header.Set(browserMarker, "1")
 		}
@@ -118,18 +131,18 @@ func TestBrowserAccountSessionsIntegration(t *testing.T) {
 	if user.ID <= 0 || user.Email != "browser@example.com" || user.Name != "Browser User" || user.Timezone == "" {
 		t.Fatalf("unexpected registered user: %+v", user)
 	}
-	issued := assertBrowserCookie(t, registered, false, false)
+	issued := assertBrowserCookie(t, registered, partitioned, partitioned, false)
 	if me := decode[model.User](t, request("GET", "/me", "", 200)); me != user {
 		t.Fatalf("restored user: %+v; want %+v", me, user)
 	}
-	assertBrowserCookie(t, request("DELETE", "/auth/session", "", 204), false, true)
+	assertBrowserCookie(t, request("DELETE", "/auth/session", "", 204), partitioned, partitioned, true)
 	request("GET", "/me", "", 401)
 	request("POST", "/auth/login", `{"email":"browser@example.com","password":"wrong-password"}`, 401)
 	login := request("POST", "/auth/login", credentials, 200)
 	if loggedIn := decode[model.User](t, login); loggedIn != user {
 		t.Fatalf("logged-in user: %+v; want %+v", loggedIn, user)
 	}
-	loginCookie := assertBrowserCookie(t, login, false, false)
+	loginCookie := assertBrowserCookie(t, login, partitioned, partitioned, false)
 	if issued.Value == loginCookie.Value {
 		t.Fatal("login reused the registration session")
 	}
@@ -146,12 +159,12 @@ func TestBrowserAccountSessionsIntegration(t *testing.T) {
 	answer := fmt.Sprintf(`{"question_id":%d,"answer":"Test answer"}`, session.Questions[0].ID)
 	request("POST", interviewPath+"/answers", answer, 200)
 
-	assertBrowserCookie(t, request("DELETE", "/auth/session", "", 204), false, true)
+	assertBrowserCookie(t, request("DELETE", "/auth/session", "", 204), partitioned, partitioned, true)
 	request("GET", "/me", "", 401)
-	assertBrowserCookie(t, request("DELETE", "/auth/session", "", 204), false, true)
+	assertBrowserCookie(t, request("DELETE", "/auth/session", "", 204), partitioned, partitioned, true)
 
 	// An explicitly replayed cookie must also fail after the database session is revoked.
-	meURL := httptest.NewRequest("GET", "http://localhost:8080"+browserAPI+"/me", nil).URL
+	meURL := httptest.NewRequest("GET", apiOrigin+browserAPI+"/me", nil).URL
 	jar.SetCookies(meURL, []*http.Cookie{loginCookie})
 	request("GET", "/me", "", 401)
 }
@@ -161,21 +174,26 @@ func TestBrowserCookieSecure(t *testing.T) {
 		t.Run(endpoint, func(t *testing.T) {
 			req := httptest.NewRequest("POST", endpoint+browserAPI+"/auth/login", nil)
 			rec := httptest.NewRecorder()
-			auth.SetBrowserSession(rec, req, auth.NewSessionToken())
-			assertBrowserCookie(t, rec, true, false)
+			sessions := auth.BrowserSessions{}
+			sessions.Set(rec, req, auth.NewSessionToken())
+			assertBrowserCookie(t, rec, true, false, false)
 		})
 	}
 }
 
-func assertBrowserCookie(t *testing.T, rec *httptest.ResponseRecorder, secure, deleted bool) *http.Cookie {
+func assertBrowserCookie(t *testing.T, rec *httptest.ResponseRecorder, secure, partitioned, deleted bool) *http.Cookie {
 	t.Helper()
 	cookies := rec.Result().Cookies()
 	if len(cookies) != 1 {
 		t.Fatalf("got %d cookies, want 1", len(cookies))
 	}
 	cookie := cookies[0]
-	if cookie.Name != "skillsprint_browser_session" || cookie.Path != browserAPI || cookie.Domain != "" ||
-		!cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Secure != secure {
+	name, sameSite := "skillsprint_browser_session", http.SameSiteStrictMode
+	if partitioned {
+		name, sameSite = "__Secure-skillsprint_browser_session", http.SameSiteNoneMode
+	}
+	if cookie.Name != name || cookie.Path != browserAPI || cookie.Domain != "" || !cookie.HttpOnly ||
+		cookie.SameSite != sameSite || cookie.Secure != secure || cookie.Partitioned != partitioned {
 		t.Fatal("unexpected browser cookie attributes")
 	}
 	if deleted {

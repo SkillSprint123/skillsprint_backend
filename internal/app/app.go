@@ -83,7 +83,12 @@ func Run(ctx context.Context, cfg config.Config, options Options) error {
 		return nil
 	}
 
-	httpConfig := router.Config{DevelopmentUserID: cfg.DevelopmentUserID, DefaultInterviewMode: cfg.DefaultInterviewMode, AllowedOrigins: cfg.AllowedOrigins}
+	httpConfig := router.Config{
+		DevelopmentUserID:        cfg.DevelopmentUserID,
+		DefaultInterviewMode:     cfg.DefaultInterviewMode,
+		AllowedOrigins:           cfg.AllowedOrigins,
+		PartitionBrowserSessions: cfg.PartitionBrowserSessions,
+	}
 	if cfg.DevelopmentUserID != 0 {
 		if _, err = store.User(startupCtx, cfg.DevelopmentUserID, ""); err != nil {
 			return fmt.Errorf("DEV_USER_ID does not identify an existing user")

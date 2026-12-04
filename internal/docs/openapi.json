@@ -2357,7 +2357,7 @@
             },
             "headers": {
               "Set-Cookie": {
-                "description": "HttpOnly cookie с SameSite=Strict, Path=/api/browser и Secure для HTTPS.",
+                "description": "HttpOnly cookie с Path=/api/browser. По умолчанию SameSite=Strict и Secure для HTTPS. При BROWSER_SESSION_PARTITIONED=true используются SameSite=None, Secure и Partitioned.",
                 "schema": {
                   "type": "string"
                 }
@@ -2462,7 +2462,7 @@
             },
             "headers": {
               "Set-Cookie": {
-                "description": "HttpOnly cookie с SameSite=Strict, Path=/api/browser и Secure для HTTPS.",
+                "description": "HttpOnly cookie с Path=/api/browser. По умолчанию SameSite=Strict и Secure для HTTPS. При BROWSER_SESSION_PARTITIONED=true используются SameSite=None, Secure и Partitioned.",
                 "schema": {
                   "type": "string"
                 }
@@ -2560,7 +2560,7 @@
             "description": "Успешно",
             "headers": {
               "Set-Cookie": {
-                "description": "HttpOnly cookie с SameSite=Strict, Path=/api/browser и Secure для HTTPS.",
+                "description": "HttpOnly cookie с Path=/api/browser. По умолчанию SameSite=Strict и Secure для HTTPS. При BROWSER_SESSION_PARTITIONED=true используются SameSite=None, Secure и Partitioned.",
                 "schema": {
                   "type": "string"
                 }

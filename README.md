@@ -101,6 +101,20 @@ Compose запускает Go API и PostgreSQL 16. API публикуется �
 Dockerfile можно использовать отдельно с уже работающей БД. Передай контейнеру
 `DATABASE_URL` с адресом PostgreSQL, доступным из контейнера.
 
+### Подключение стенда к Go на компьютере разработчика
+
+Для временной проверки можно направить HTTPS-туннель к локальному Go на
+`127.0.0.1:8080`. Укажи в конфиге BroJS `skillsprint.api=https://<хост-туннеля>/api/browser`
+и `skillsprint.server-auth=true`. В `.env.docker` задай точный origin стенда,
+например `CORS_ALLOWED_ORIGINS=https://ift-1.brojs.ru`. Если туннель находится
+на другом сайте, добавь `BROWSER_SESSION_PARTITIONED=true` и используй браузер
+с поддержкой CHIPS, например актуальный Chrome.
+
+Примени настройки командой
+`docker compose --env-file .env.docker up -d --build --wait api`.
+Успешная регистрация возвращает `201` с JSON и cookie. После обновления страницы
+`GET /api/browser/me` должен вернуть `200` с аккаунтом.
+
 ## Авторизация и интеграция с frontend
 
 ### Прямые запросы из браузера
@@ -122,8 +136,10 @@ Dockerfile можно использовать отдельно с уже раб
 
 Регистрация, вход и `/me` возвращают объект с `id`, `name`, `headline`, `timezone`
 и необязательным `email`. Браузер получает токен через `Set-Cookie`. Сессия действует
-7 дней. Cookie имеет `HttpOnly`, `SameSite=Strict`, `Path=/api/browser` и `Secure`
-для HTTPS. При запросе чужого ресурса API возвращает 404.
+7 дней. Cookie имеет `HttpOnly`, `Path=/api/browser`, `SameSite=Strict` по умолчанию
+и `Secure` для HTTPS. В режиме `BROWSER_SESSION_PARTITIONED=true` Go устанавливает
+отдельную cookie с `SameSite=None; Secure; Partitioned`. Браузер привязывает её
+к сайту, с которого пользователь вошёл. При запросе чужого ресурса API возвращает 404.
 
 Почта хранится в нижнем регистре. Пароль хешируется bcrypt и должен содержать
 от 8 символов до 72 байт в UTF-8. Миграция `003_account_auth.sql` добавляет почту,
@@ -424,6 +440,7 @@ SQL-файлы схемы находятся в `internal/database/migrations`, 
 | `HTTP_ADDR` | `127.0.0.1:8080` |
 | `GIN_MODE` | Настройка Gin; для размещения `release` |
 | `CORS_ALLOWED_ORIGINS` | Список разрешённых origin через запятую; по умолчанию пуст |
+| `BROWSER_SESSION_PARTITIONED` | `false`; установи `true` для HTTPS API на другом сайте с поддержкой CHIPS |
 | `DEV_USER_ID` | Выключен; локальный вход без токена |
 | `SKILLSPRINT_BOOTSTRAP_TOKEN` | Токен для команды `--create-user`, минимум 32 символа |
 | `INTERVIEW_MODE` | `demo` |
