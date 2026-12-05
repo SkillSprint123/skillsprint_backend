@@ -10,6 +10,30 @@ import (
 	"skillsprint_back/internal/repository/postgres/query"
 )
 
+func (s Store) InterviewPreparation(ctx context.Context, u model.User, includeTasks bool) (*model.GoalSettings, []model.InterviewTask, error) {
+	rows, err := s.DB.QueryContext(ctx, query.GetInterviewPreparation, u.ID, includeTasks)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var goal *model.GoalSettings
+	var tasks []model.InterviewTask
+	var settings model.GoalSettings
+	for rows.Next() {
+		var topic, title sql.NullString
+		err := rows.Scan(&settings.Role, &settings.CurrentLevel, &settings.TargetLevel,
+			&settings.InterviewDate, &settings.DailyMinutes, &topic, &title)
+		if err != nil {
+			return nil, nil, err
+		}
+		goal = &settings
+		if topic.Valid {
+			tasks = append(tasks, model.InterviewTask{Topic: topic.String, Title: title.String})
+		}
+	}
+	return goal, tasks, rows.Err()
+}
+
 func (s Store) StartInterview(ctx context.Context, u model.User, g model.GoalSettings, mode string, questions []string) (model.InterviewSession, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {

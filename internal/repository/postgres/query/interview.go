@@ -2,6 +2,16 @@ package query
 
 // SQL statements for interview.
 const (
+	GetInterviewPreparation = `
+SELECT g.role, g.current_level, g.target_level, to_char(g.interview_date, 'YYYY-MM-DD'),
+    g.daily_minutes, p.topic, p.title
+FROM goals g
+LEFT JOIN plan_tasks p ON $2 AND p.user_id = g.user_id AND p.completed
+    AND p.task_key LIKE g.role || '/%'
+WHERE g.user_id = $1
+ORDER BY p.scheduled_date, p.id
+`
+
 	CreateInterview = `
 INSERT INTO interview_sessions(user_id, role, current_level, target_level, mode)
 VALUES($1, $2, $3, $4, $5)

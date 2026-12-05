@@ -168,6 +168,12 @@ func TestApplicationFlowIntegration(t *testing.T) {
 	}
 	a.request("GET", "/api/interview-sessions/latest", "", 404)
 	a.request("POST", "/api/interview-sessions", "null", 400)
+	for _, count := range []int{1, 5} {
+		started := decode[model.InterviewSession](t, a.request("POST", "/api/interview-sessions", fmt.Sprintf(`{"count":%d}`, count), 201))
+		if started.Mode != "demo" || started.TotalQuestions != count || len(started.Questions) != count {
+			t.Fatalf("demo interview with %d questions: %+v", count, started)
+		}
+	}
 	interviewSession := decode[model.InterviewSession](t, a.request("POST", "/api/interview-sessions", `{}`, 201))
 	interviewPath := fmt.Sprintf("/api/interview-sessions/%d", interviewSession.ID)
 	b.request("GET", interviewPath, "", 404)
@@ -266,15 +272,24 @@ func TestConcurrentPracticeRetriesIntegration(t *testing.T) {
 }
 
 type stubInterviewProvider struct {
-	goal          model.GoalSettings
+	request       interview.QuestionRequest
+	questionLimit int
 	scores        []int
 	evaluations   int
 	evaluationErr error
 }
 
-func (p *stubInterviewProvider) Questions(_ context.Context, goal model.GoalSettings) ([]string, error) {
-	p.goal = goal
-	return []string{"Q1", "Q2", "Q3"}, nil
+func (p *stubInterviewProvider) Questions(_ context.Context, input interview.QuestionRequest) ([]string, error) {
+	p.request = input
+	count := input.Count
+	if p.questionLimit > 0 {
+		count = min(count, p.questionLimit)
+	}
+	questions := make([]string, count)
+	for i := range questions {
+		questions[i] = fmt.Sprintf("Q%d", i+1)
+	}
+	return questions, nil
 }
 
 func (p *stubInterviewProvider) Evaluate(_ context.Context, question, answer string) (interview.Evaluation, error) {
@@ -297,8 +312,9 @@ func TestGigaChatInterviewIntegration(t *testing.T) {
 
 	const sessions = "/api/interview-sessions"
 	session := decode[model.InterviewSession](t, a.request("POST", sessions, `{}`, 201))
-	if session.Mode != "gigachat" || session.Role != goal.Role || provider.goal != goal.GoalSettings {
-		t.Fatalf("start used mode=%q role=%q and provider goal=%+v; want gigachat and %+v", session.Mode, session.Role, provider.goal, goal.GoalSettings)
+	if session.Mode != "gigachat" || session.Role != goal.Role || provider.request.Goal != goal.GoalSettings ||
+		provider.request.Count != 3 || len(provider.request.CompletedTasks) != 0 {
+		t.Fatalf("start used mode=%q role=%q and provider request=%+v; want gigachat, %+v, 3 questions and no tasks", session.Mode, session.Role, provider.request, goal.GoalSettings)
 	}
 	if session.Status != "active" || session.TotalQuestions != 3 || len(session.Questions) != 3 || session.CurrentPosition != 1 {
 		t.Fatalf("new interview: %+v", session)
@@ -333,6 +349,59 @@ func TestGigaChatInterviewIntegration(t *testing.T) {
 		if !reflect.DeepEqual(restored, session) {
 			t.Fatalf("%s did not restore the completed session with all answers and scores: %+v", restoredPath, restored)
 		}
+	}
+}
+
+func TestGigaChatInterviewPlanAndCountIntegration(t *testing.T) {
+	db := newTestDatabase(t)
+	provider := &stubInterviewProvider{scores: []int{50, 60, 70, 80, 90, 100}}
+	a, b := setupApp(t, db, router.Config{DefaultInterviewMode: "gigachat", GigaChat: provider})
+	const sessions = "/api/interview-sessions"
+	goalA := decode[model.Goal](t, a.request("PUT", "/api/goal", goalBody("backend"), 200))
+	b.request("POST", sessions, `{"count":1}`, 409)
+	goalB := decode[model.Goal](t, b.request("PUT", "/api/goal", goalBody("backend"), 200))
+	planA := decode[model.Plan](t, a.request("GET", "/api/plan", "", 200))
+	taskA := planA.Tasks[0]
+	a.request("PATCH", fmt.Sprintf("/api/plan/tasks/%d", taskA.ID), `{"completed":true}`, 200)
+	// An older role's completed task must be ignored even if it is still present.
+	if _, err := db.Exec(`INSERT INTO plan_tasks(user_id, task_key, topic, title, kind, estimated_minutes, scheduled_date, completed)
+VALUES (1, 'frontend/0', 'Old role', 'Old task', 'theory', 10, CURRENT_DATE, TRUE)`); err != nil {
+		t.Fatal(err)
+	}
+	first := decode[model.InterviewSession](t, b.request("POST", sessions, `{"count":1}`, 201))
+	if first.Mode != "gigachat" || first.TotalQuestions != 1 || len(first.Questions) != 1 ||
+		provider.request.Goal != goalB.GoalSettings || provider.request.Count != 1 || len(provider.request.CompletedTasks) != 0 {
+		t.Fatalf("user with no completed tasks: session=%+v request=%+v", first, provider.request)
+	}
+	answerPath := fmt.Sprintf("%s/%d/answers", sessions, first.ID)
+	answer := fmt.Sprintf(`{"question_id":%d,"answer":"Ответ"}`, first.Questions[0].ID)
+	first = decode[model.InterviewSession](t, b.request("POST", answerPath, answer, 200))
+	if first.Status != "completed" || first.CurrentPosition != 0 || first.AverageScore == nil || *first.AverageScore != 50 {
+		t.Fatalf("interview with one question not completed: %+v", first)
+	}
+	five := decode[model.InterviewSession](t, a.request("POST", sessions, `{"count":5}`, 201))
+	wantTasks := []model.InterviewTask{{Topic: taskA.Topic, Title: taskA.Title}}
+	if five.TotalQuestions != 5 || len(five.Questions) != 5 || provider.request.Count != 5 ||
+		provider.request.Goal != goalA.GoalSettings || !reflect.DeepEqual(provider.request.CompletedTasks, wantTasks) {
+		t.Fatalf("user with completed tasks: session=%+v request=%+v; want tasks %+v", five, provider.request, wantTasks)
+	}
+	provider.questionLimit = 1
+	a.request("POST", sessions, `{"count":5}`, 503)
+	restored := decode[model.InterviewSession](t, a.request("GET", sessions+"/latest", "", 200))
+	if !reflect.DeepEqual(restored, five) {
+		t.Fatalf("wrong question count changed the latest interview: %+v", restored)
+	}
+	answerPath = fmt.Sprintf("%s/%d/answers", sessions, five.ID)
+	for i, question := range five.Questions {
+		answer := fmt.Sprintf(`{"question_id":%d,"answer":"Ответ"}`, question.ID)
+		five = decode[model.InterviewSession](t, a.request("POST", answerPath, answer, 200))
+		saved := five.Questions[i]
+		if saved.Score == nil || *saved.Score != provider.scores[i+1] || saved.Feedback == nil || *saved.Feedback != question.Text+": Ответ" {
+			t.Fatalf("question %d was evaluated incorrectly: %+v", i+1, saved)
+		}
+	}
+	if five.Status != "completed" || five.CurrentPosition != 0 || five.AverageScore == nil || *five.AverageScore != 80 {
+		t.Fatalf("interview with five questions not completed: %+v", five)
 	}
 }
 

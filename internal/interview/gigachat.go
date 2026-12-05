@@ -170,21 +170,28 @@ func (g *GigaChat) complete(ctx context.Context, system, user, schema string, ta
 	return ErrUnavailable
 }
 
-func (g *GigaChat) Questions(ctx context.Context, goal model.GoalSettings) ([]string, error) {
+func (g *GigaChat) Questions(ctx context.Context, input QuestionRequest) ([]string, error) {
 	var result generatedQuestions
-	user, _ := json.Marshal(goal)
-	err := g.complete(ctx, questionPrompt, string(user), questionSchema, &result)
+	if input.CompletedTasks == nil {
+		input.CompletedTasks = make([]model.InterviewTask, 0)
+	}
+	user, _ := json.Marshal(input)
+	err := g.complete(ctx, fmt.Sprintf(questionPrompt, input.Count), string(user), fmt.Sprintf(questionSchema, input.Count), &result)
 	if err != nil {
 		return nil, err
 	}
-	if len(result.Questions) != 3 {
+	if len(result.Questions) != input.Count {
 		return nil, ErrUnavailable
 	}
+	seen := make(map[string]bool, len(result.Questions))
 	for i := range result.Questions {
-		result.Questions[i] = strings.TrimSpace(result.Questions[i])
-		if result.Questions[i] == "" || len([]rune(result.Questions[i])) > 2000 {
+		question := strings.TrimSpace(result.Questions[i])
+		key := strings.ToLower(question)
+		if question == "" || len([]rune(question)) > 2000 || seen[key] {
 			return nil, ErrUnavailable
 		}
+		seen[key] = true
+		result.Questions[i] = question
 	}
 	return result.Questions, nil
 }

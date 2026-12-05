@@ -244,6 +244,9 @@ func TestAPIValidationWithoutDatabase(t *testing.T) {
 		{"PATCH", "/api/plan/tasks/1", `{}`}, {"PATCH", "/api/plan/tasks/0", `{"completed":true}`},
 		{"POST", "/api/practice-sessions", `{"count":21}`}, {"POST", "/api/practice-sessions", `{} {}`},
 		{"POST", "/api/interview-sessions", `{"mode":"wrong"}`}, {"POST", "/api/interview-sessions/1/answers", `{"question_id":1,"answer":" "}`},
+		{"POST", "/api/interview-sessions", `{"count":0}`}, {"POST", "/api/interview-sessions", `{"count":6}`},
+		{"POST", "/api/interview-sessions", `{"count":2.5}`}, {"POST", "/api/interview-sessions", `{"count":"5"}`},
+		{"POST", "/api/interview-sessions", `{"count":null}`},
 		{"POST", "/api/study-sessions", `{"kind":"wrong"}`}, {"PATCH", "/api/study-sessions/1", `{"sequence":1,"active_seconds":301}`},
 		{"POST", "/api/questions/1/check", `{"option_id":0}`}, {"POST", "/api/questions/1/check", `{"option_id":1,"session_id":0}`},
 	} {

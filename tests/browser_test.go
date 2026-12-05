@@ -96,6 +96,7 @@ func testBrowserAccountSessions(t *testing.T, apiOrigin, frontendOrigin string, 
 	router.RoutesWithConfig(engine, db, router.Config{
 		AllowedOrigins:           []string{frontendOrigin},
 		PartitionBrowserSessions: partitioned,
+		GigaChat:                 &stubInterviewProvider{},
 	})
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -152,7 +153,15 @@ func testBrowserAccountSessions(t *testing.T, apiOrigin, frontendOrigin string, 
 	request("PUT", "/goal", goalBody("frontend"), 200)
 	request("GET", "/goal", "", 200)
 	request("GET", "/interview-sessions/latest", "", 404)
-	session := decode[model.InterviewSession](t, request("POST", "/interview-sessions", `{"mode":"demo"}`, 201))
+	request("POST", "/interview-sessions", `{"count":6}`, 400)
+	one := decode[model.InterviewSession](t, request("POST", "/interview-sessions", `{"mode":"gigachat","count":1}`, 201))
+	if one.Mode != "gigachat" || one.TotalQuestions != 1 || len(one.Questions) != 1 {
+		t.Fatalf("browser gigachat interview: %+v", one)
+	}
+	session := decode[model.InterviewSession](t, request("POST", "/interview-sessions", `{"count":5}`, 201))
+	if session.Mode != "demo" || session.TotalQuestions != 5 || len(session.Questions) != 5 {
+		t.Fatalf("browser demo interview: %+v", session)
+	}
 	request("GET", "/interview-sessions/latest", "", 200)
 	interviewPath := fmt.Sprintf("/interview-sessions/%d", session.ID)
 	request("GET", interviewPath, "", 200)

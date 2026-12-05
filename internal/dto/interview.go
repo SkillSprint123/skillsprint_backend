@@ -1,7 +1,10 @@
 package dto
 
+import "encoding/json"
+
 type StartInterviewRequest struct {
-	Mode string `json:"mode"`
+	Mode  string          `json:"mode"`
+	Count json.RawMessage `json:"count"`
 }
 
 type InterviewAnswerRequest struct {

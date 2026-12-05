@@ -2,6 +2,11 @@ package model
 
 import "time"
 
+type InterviewTask struct {
+	Topic string `json:"topic"`
+	Title string `json:"title"`
+}
+
 type InterviewQuestion struct {
 	ID         int64      `json:"id"`
 	Position   int        `json:"position"`

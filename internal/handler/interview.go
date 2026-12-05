@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -25,6 +26,15 @@ func (h *Handler) StartInterview(c *gin.Context) {
 	if !httpx.BindJSON(c, &input) {
 		return
 	}
+	count := 3
+	if input.Count != nil {
+		var err error
+		count, err = strconv.Atoi(string(input.Count))
+		if err != nil || count < 1 || count > 5 {
+			httpx.Error(c, 400, "count must be an integer from 1 to 5")
+			return
+		}
+	}
 	if input.Mode == "" {
 		input.Mode = h.DefaultInterviewMode
 	}
@@ -40,7 +50,8 @@ func (h *Handler) StartInterview(c *gin.Context) {
 		httpx.Fail(c, interview.ErrUnavailable)
 		return
 	}
-	goal, err := h.Store.Goal(c.Request.Context(), httpx.CurrentUser(c))
+	ctx, user := c.Request.Context(), httpx.CurrentUser(c)
+	goal, tasks, err := h.Store.InterviewPreparation(ctx, user, input.Mode == "gigachat")
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -49,12 +60,16 @@ func (h *Handler) StartInterview(c *gin.Context) {
 		httpx.Error(c, 409, "Save your goal before starting an interview")
 		return
 	}
-	questions, err := p.Questions(c.Request.Context(), goal.GoalSettings)
+	questions, err := p.Questions(ctx, interview.QuestionRequest{Goal: *goal, Count: count, CompletedTasks: tasks})
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	session, err := h.Store.StartInterview(c.Request.Context(), httpx.CurrentUser(c), goal.GoalSettings, input.Mode, questions)
+	if len(questions) != count {
+		httpx.Fail(c, interview.ErrUnavailable)
+		return
+	}
+	session, err := h.Store.StartInterview(ctx, user, *goal, input.Mode, questions)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

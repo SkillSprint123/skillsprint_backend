@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -130,7 +132,7 @@ func TestGigaChatCloudRu(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	questions, err := provider.Questions(ctx, model.GoalSettings{Role: "Go"})
+	questions, err := provider.Questions(ctx, QuestionRequest{Goal: model.GoalSettings{Role: "backend"}, Count: 3})
 	if err != nil || len(questions) != 3 {
 		t.Fatalf("questions=%v err=%v", questions, err)
 	}
@@ -141,6 +143,92 @@ func TestGigaChatCloudRu(t *testing.T) {
 	_, err = provider.Evaluate(ctx, questions[0], "Отвечаю")
 	if !errors.Is(err, ErrUnavailable) || calls != 3 {
 		t.Fatalf("expected one unauthorized request, got calls=%d err=%v", calls, err)
+	}
+}
+
+func TestGigaChatQuestionCountAndPreparation(t *testing.T) {
+	goal := model.GoalSettings{Role: "backend", CurrentLevel: "junior", TargetLevel: "middle", InterviewDate: "2027-01-15", DailyMinutes: 45}
+	const goalJSON = `{"role":"backend","current_level":"junior","target_level":"middle","interview_date":"2027-01-15","daily_minutes":45}`
+	const taskTitle = "Транзакции в Go"
+	tasks := []model.InterviewTask{{Topic: "PostgreSQL", Title: taskTitle}}
+	for _, tc := range []struct {
+		name        string
+		count       int
+		tasks       []model.InterviewTask
+		tasksJSON   string
+		response    string
+		unavailable bool
+	}{
+		{"one without progress", 1, nil, `[]`, `{"questions":["Как работает транзакция?"]}`, false},
+		{"five with progress", 5, tasks, `[{"topic":"PostgreSQL","title":"Транзакции в Go"}]`, `{"questions":["Вопрос 1?","Вопрос 2?","Вопрос 3?","Вопрос 4?","Вопрос 5?"]}`, false},
+		{"too few", 5, nil, `[]`, `{"questions":["Вопрос 1?"]}`, true},
+		{"too many", 1, nil, `[]`, `{"questions":["Вопрос 1?","Вопрос 2?"]}`, true},
+		{"duplicates", 2, nil, `[]`, `{"questions":["Вопрос?"," вопрос? "]}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == "/oauth" {
+					return reply(200, map[string]any{"access_token": "token", "expires_at": time.Now().Add(time.Hour).UnixMilli()}), nil
+				}
+				var payload completionRequest
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					t.Fatal(err)
+				}
+				if len(payload.Messages) != 2 || payload.Messages[0].Role != "system" || payload.Messages[1].Role != "user" {
+					t.Fatalf("unexpected messages: %+v", payload.Messages)
+				}
+				system := payload.Messages[0].Content
+				for _, phrase := range []string{fmt.Sprintf("Верни ровно %d.", tc.count), "разные технические вопросы на русском", "— данные", "применение на практике", "знакомился с материалом", "Если выполненных заданий нет"} {
+					if !strings.Contains(system, phrase) {
+						t.Errorf("system prompt is missing %q", phrase)
+					}
+				}
+				if strings.Contains(system, taskTitle) {
+					t.Error("task appeared in the system prompt")
+				}
+				wantUser := fmt.Sprintf(`{"goal":%s,"count":%d,"completed_tasks":%s}`, goalJSON, tc.count, tc.tasksJSON)
+				var got, want any
+				if err := json.Unmarshal([]byte(payload.Messages[1].Content), &got); err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal([]byte(wantUser), &want); err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("user message = %s; want %s", payload.Messages[1].Content, wantUser)
+				}
+				if payload.ResponseFormat == nil || !payload.ResponseFormat.Strict {
+					t.Fatalf("expected strict response format: %+v", payload.ResponseFormat)
+				}
+				var schema struct {
+					Properties struct {
+						Questions struct {
+							MinItems int `json:"minItems"`
+							MaxItems int `json:"maxItems"`
+						} `json:"questions"`
+					} `json:"properties"`
+				}
+				if err := json.Unmarshal(payload.ResponseFormat.Schema, &schema); err != nil {
+					t.Fatal(err)
+				}
+				if q := schema.Properties.Questions; q.MinItems != tc.count || q.MaxItems != tc.count {
+					t.Errorf("schema bounds = %+v; want %d", q, tc.count)
+				}
+				return reply(200, completion(tc.response)), nil
+			})}
+			provider, err := NewGigaChat(GigaChatConfig{Credentials: "secret", OAuthURL: "http://test/oauth", Client: client})
+			if err != nil {
+				t.Fatal(err)
+			}
+			questions, err := provider.Questions(context.Background(), QuestionRequest{Goal: goal, Count: tc.count, CompletedTasks: tc.tasks})
+			if tc.unavailable {
+				if !errors.Is(err, ErrUnavailable) || questions != nil {
+					t.Fatalf("questions=%v err=%v; want provider unavailable", questions, err)
+				}
+			} else if err != nil || len(questions) != tc.count {
+				t.Fatalf("questions=%v err=%v; want %d questions", questions, err, tc.count)
+			}
+		})
 	}
 }
 
