@@ -219,6 +219,7 @@ set_cookie = {'Set-Cookie': {
     'schema': string(),
 }}
 for path in ('/auth/register', '/auth/login', '/auth/session', '/me', '/overview', '/goal',
+             '/practice-sessions', '/practice-sessions/{id}', '/questions/{id}/check',
              '/interview-sessions', '/interview-sessions/latest', '/interview-sessions/{id}',
              '/interview-sessions/{id}/answers'):
     browser_path = '/api/browser' + path

@@ -11,6 +11,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"skillsprint_back/internal/auth"
+	"skillsprint_back/internal/database"
+	"skillsprint_back/internal/dto"
 	"skillsprint_back/internal/model"
 	"skillsprint_back/internal/router"
 )
@@ -38,6 +40,8 @@ func TestBrowserCORS(t *testing.T) {
 		{"missing marker", "POST", "/auth/login", browserOrigin, "", 403},
 		{"wrong marker", "DELETE", "/auth/session", browserOrigin, "0", 403},
 		{"valid mutation without session", "PUT", "/goal", browserOrigin, "1", 401},
+		{"practice requires session", "POST", "/practice-sessions", browserOrigin, "1", 401},
+		{"answer requires marker", "POST", "/questions/1/check", browserOrigin, "", 403},
 		{"session required for read", "GET", "/me", browserOrigin, "", 401},
 		{"ignores session header", "GET", "/me", browserOrigin, "", 401},
 		{"untrusted read", "GET", "/me", "https://untrusted.example", "", 401},
@@ -167,6 +171,26 @@ func testBrowserAccountSessions(t *testing.T, apiOrigin, frontendOrigin string, 
 	request("GET", interviewPath, "", 200)
 	answer := fmt.Sprintf(`{"question_id":%d,"answer":"Test answer"}`, session.Questions[0].ID)
 	request("POST", interviewPath+"/answers", answer, 200)
+
+	if err := database.SeedDemo(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	practice := decode[model.PracticeSession](t, request("POST", "/practice-sessions", `{"topic":"JavaScript","count":1}`, 201))
+	if practice.Status != "active" || len(practice.Questions) != 1 || len(practice.Questions[0].Options) == 0 {
+		t.Fatalf("unexpected browser practice: %+v", practice)
+	}
+	question := practice.Questions[0]
+	option := question.Options[0]
+	checkPath := fmt.Sprintf("/questions/%d/check", question.ID)
+	checkBody := fmt.Sprintf(`{"option_id":%d,"session_id":%d}`, option.ID, practice.ID)
+	result := decode[dto.CheckAnswerResponse](t, request("POST", checkPath, checkBody, 200))
+	practicePath := fmt.Sprintf("/practice-sessions/%d", practice.ID)
+	finished := decode[model.PracticeSession](t, request("GET", practicePath, "", 200))
+	if finished.Status != "completed" || finished.AnsweredQuestions != 1 || len(finished.Questions) != 1 ||
+		finished.Questions[0].SelectedOptionID == nil || *finished.Questions[0].SelectedOptionID != option.ID ||
+		finished.Questions[0].IsCorrect == nil || *finished.Questions[0].IsCorrect != result.IsCorrect {
+		t.Fatalf("answer was not saved in browser practice: %+v", finished)
+	}
 
 	assertBrowserCookie(t, request("DELETE", "/auth/session", "", 204), partitioned, partitioned, true)
 	request("GET", "/me", "", 401)

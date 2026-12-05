@@ -52,6 +52,7 @@ func RoutesWithConfig(engine *gin.Engine, db *sql.DB, cfg Config) {
 	browser.GET("/me", h.MeBrowser)
 	registerOverviewRoutes(browser, h)
 	registerGoalRoutes(browser, h)
+	registerPracticeRoutes(browser, h)
 	registerInterviewRoutes(browser, h)
 
 	engine.NoRoute(func(c *gin.Context) { httpx.Error(c, 404, "Route not found") })

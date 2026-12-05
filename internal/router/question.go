@@ -14,6 +14,5 @@ func registerQuestionRoutes(api gin.IRouter, h *handler.Handler) {
 	api.PUT("/questions/:id", middleware.RequireAdmin, h.UpdateQuestion)
 	api.DELETE("/questions/:id", middleware.RequireAdmin, h.DeleteQuestion)
 	api.GET("/questions/:id/options", h.GetQuestionOptions)
-	api.POST("/questions/:id/check", h.CheckQuestionOptions)
 	api.GET("/questions/answer-stats", h.GetAnswerStats)
 }
