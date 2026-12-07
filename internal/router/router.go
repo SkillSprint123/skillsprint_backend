@@ -22,6 +22,7 @@ func RoutesWithConfig(engine *gin.Engine, db *sql.DB, cfg Config) {
 	engine.Use(middleware.RequestLimits(), middleware.CORS(cfg.AllowedOrigins))
 	docs.Register(engine)
 	engine.GET("/health", h.Health)
+	engine.GET(auth.BrowserPath+"/health", noStore, h.Health)
 
 	accounts := engine.Group("/api/auth", noStore)
 	accounts.POST("/register", h.Register)
@@ -50,10 +51,13 @@ func RoutesWithConfig(engine *gin.Engine, db *sql.DB, cfg Config) {
 
 	browser := engine.Group(auth.BrowserPath, noStore, middleware.AuthenticateBrowser(store, browserSessions), middleware.RequireUser)
 	browser.GET("/me", h.MeBrowser)
+	browser.PATCH("/plan/tasks/:id", h.PatchTask)
 	registerOverviewRoutes(browser, h)
 	registerGoalRoutes(browser, h)
 	registerPracticeRoutes(browser, h)
 	registerInterviewRoutes(browser, h)
+	registerStudyRoutes(browser, h)
+	registerProgressRoutes(browser, h)
 
 	engine.NoRoute(func(c *gin.Context) { httpx.Error(c, 404, "Route not found") })
 }

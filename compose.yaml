@@ -1,6 +1,7 @@
 services:
   api:
     build: .
+    command: ["--seed-demo=${SEED_DEMO:-true}"]
     environment:
       DATABASE_URL: "postgres://skillsprint:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.docker}@db:5432/skillsprint?sslmode=disable"
       INTERVIEW_MODE: "${INTERVIEW_MODE:-demo}"

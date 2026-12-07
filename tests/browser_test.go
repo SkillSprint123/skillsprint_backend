@@ -40,7 +40,13 @@ func TestBrowserCORS(t *testing.T) {
 		{"missing marker", "POST", "/auth/login", browserOrigin, "", 403},
 		{"wrong marker", "DELETE", "/auth/session", browserOrigin, "0", 403},
 		{"valid mutation without session", "PUT", "/goal", browserOrigin, "1", 401},
+		{"task update requires session", "PATCH", "/plan/tasks/1", browserOrigin, "1", 401},
+		{"task update requires marker", "PATCH", "/plan/tasks/1", browserOrigin, "", 403},
+		{"health without origin or database", "GET", "/health", "", "", 503},
 		{"practice requires session", "POST", "/practice-sessions", browserOrigin, "1", 401},
+		{"study requires session", "POST", "/study-sessions", browserOrigin, "1", 401},
+		{"study report requires marker", "PATCH", "/study-sessions/1", browserOrigin, "", 403},
+		{"progress requires session", "GET", "/progress", browserOrigin, "", 401},
 		{"answer requires marker", "POST", "/questions/1/check", browserOrigin, "", 403},
 		{"session required for read", "GET", "/me", browserOrigin, "", 401},
 		{"ignores session header", "GET", "/me", browserOrigin, "", 401},
@@ -130,6 +136,10 @@ func testBrowserAccountSessions(t *testing.T, apiOrigin, frontendOrigin string, 
 
 	const credentials = `{"email":"browser@example.com","password":"test-password"}`
 	const registration = `{"email":"browser@example.com","password":"test-password","display_name":"Browser User"}`
+	health := request("GET", "/health", "", 200)
+	if health.Header().Get("Cache-Control") != "no-store" || decode[dto.HealthResponse](t, health).Status != "ok" {
+		t.Fatal("browser health must report ready without caching or a session")
+	}
 	request("GET", "/me", "", 401)
 	registered := request("POST", "/auth/register", registration, 201)
 	user := decode[model.User](t, registered)
@@ -156,6 +166,19 @@ func testBrowserAccountSessions(t *testing.T, apiOrigin, frontendOrigin string, 
 	request("GET", "/goal", "", 404)
 	request("PUT", "/goal", goalBody("frontend"), 200)
 	request("GET", "/goal", "", 200)
+	overview := decode[model.Overview](t, request("GET", "/overview", "", 200))
+	if len(overview.Plan.Today) == 0 {
+		t.Fatal("expected a task for today in the browser overview")
+	}
+	taskID := overview.Plan.Today[0].ID
+	task := decode[model.PlanTask](t, request("PATCH", fmt.Sprintf("/plan/tasks/%d", taskID), `{"completed":true}`, 200))
+	if task.ID != taskID || !task.Completed || task.CompletedAt == nil {
+		t.Fatalf("browser task update was not saved: %+v", task)
+	}
+	overview = decode[model.Overview](t, request("GET", "/overview", "", 200))
+	if overview.Plan.CompletedTasks != 1 {
+		t.Fatalf("browser overview reports %d completed tasks, want 1", overview.Plan.CompletedTasks)
+	}
 	request("GET", "/interview-sessions/latest", "", 404)
 	request("POST", "/interview-sessions", `{"count":6}`, 400)
 	one := decode[model.InterviewSession](t, request("POST", "/interview-sessions", `{"mode":"gigachat","count":1}`, 201))
@@ -190,6 +213,19 @@ func testBrowserAccountSessions(t *testing.T, apiOrigin, frontendOrigin string, 
 		finished.Questions[0].SelectedOptionID == nil || *finished.Questions[0].SelectedOptionID != option.ID ||
 		finished.Questions[0].IsCorrect == nil || *finished.Questions[0].IsCorrect != result.IsCorrect {
 		t.Fatalf("answer was not saved in browser practice: %+v", finished)
+	}
+
+	study := decode[model.StudySession](t, request("POST", "/study-sessions", `{"kind":"practice"}`, 201))
+	studyPath := fmt.Sprintf("/study-sessions/%d", study.ID)
+	report := `{"sequence":1,"active_seconds":1,"completed":true}`
+	saved := decode[model.StudySession](t, request("PATCH", studyPath, report, 200))
+	if saved.ActiveSeconds != 1 || saved.LastSequence != 1 || saved.CompletedAt == nil {
+		t.Fatalf("study report was not saved: %+v", saved)
+	}
+	request("PATCH", studyPath, report, 200)
+	progress := decode[model.Progress](t, request("GET", "/progress", "", 200))
+	if progress.Summary.StudySeconds != 1 || progress.Summary.TotalAttempts != 1 {
+		t.Fatalf("browser progress: %+v", progress.Summary)
 	}
 
 	assertBrowserCookie(t, request("DELETE", "/auth/session", "", 204), partitioned, partitioned, true)

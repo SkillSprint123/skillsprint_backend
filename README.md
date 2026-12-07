@@ -85,7 +85,10 @@ Compose запускает Go API и PostgreSQL 16. API публикуется �
 при пересоздании контейнеров. Go применяет миграции при старте. Если порт 8080 занят,
 задай `API_PORT` в `.env.docker` и используй этот порт в проверке и настройках прокси.
 
-Чтобы заполнить тренажёр демо-вопросами, отдельно выполни
+При запуске через Compose Go добавляет отсутствующие демовопросы и варианты ответов.
+Повторные запуски сохраняют существующие записи и историю ответов.
+Чтобы отключить автоматическое заполнение, укажи `SEED_DEMO=false` в `.env.docker`.
+Уже добавленные вопросы сохранятся. Чтобы заполнить тренажёр вручную, выполни
 `docker compose --env-file .env.docker run --rm api --migrate-only --seed-demo`.
 Для диагностики используй `docker compose --env-file .env.docker logs -f api`.
 
@@ -127,13 +130,16 @@ Dockerfile можно использовать отдельно с уже раб
 
 | Путь относительно `baseURL` | Действие |
 | --- | --- |
+| `GET /health` | Проверяет доступность PostgreSQL без сессии. Возвращает 503, если база недоступна |
 | `POST /auth/register` | Принимает `email`, `password`, `display_name` и открывает сессию. Возвращает пользователя с кодом 201 |
 | `POST /auth/login` | Принимает `email`, `password`. Возвращает пользователя с кодом 200 |
 | `GET /me` | Восстанавливает пользователя при загрузке приложения. Возвращает 401 без действующей сессии |
 | `DELETE /auth/session` | Отзывает сессию и очищает cookie. Возвращает 204 и при повторном выходе |
 | `GET /overview`, `GET /goal`, `PUT /goal` | Обзор и цель |
+| `PATCH /plan/tasks/{id}` | Сохраняет отметку о выполнении задания из обзора. Принимает `completed` со значением `true` или `false` |
 | `POST /practice-sessions`, `GET /practice-sessions/{id}`, `POST /questions/{id}/check` | Запуск тренировки, получение состояния и проверка ответа |
 | `POST /interview-sessions`, `GET /interview-sessions/latest`, `GET /interview-sessions/{id}`, `POST /interview-sessions/{id}/answers` | Запуск, восстановление и ответы интервью |
+| `POST /study-sessions`, `PATCH /study-sessions/{id}`, `GET /progress` | Учёт активного времени и чтение прогресса |
 
 Регистрация, вход и `/me` возвращают объект с `id`, `name`, `headline`, `timezone`
 и необязательным `email`. Браузер получает токен через `Set-Cookie`. Сессия действует
