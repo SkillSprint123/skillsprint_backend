@@ -51,7 +51,7 @@ func RoutesWithConfig(engine *gin.Engine, db *sql.DB, cfg Config) {
 
 	browser := engine.Group(auth.BrowserPath, noStore, middleware.AuthenticateBrowser(store, browserSessions), middleware.RequireUser)
 	browser.GET("/me", h.MeBrowser)
-	browser.PATCH("/plan/tasks/:id", h.PatchTask)
+	registerPlanRoutes(browser, h)
 	registerOverviewRoutes(browser, h)
 	registerGoalRoutes(browser, h)
 	registerPracticeRoutes(browser, h)

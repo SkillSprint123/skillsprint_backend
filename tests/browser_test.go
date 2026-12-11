@@ -40,6 +40,7 @@ func TestBrowserCORS(t *testing.T) {
 		{"missing marker", "POST", "/auth/login", browserOrigin, "", 403},
 		{"wrong marker", "DELETE", "/auth/session", browserOrigin, "0", 403},
 		{"valid mutation without session", "PUT", "/goal", browserOrigin, "1", 401},
+		{"plan requires session", "GET", "/plan", browserOrigin, "", 401},
 		{"task update requires session", "PATCH", "/plan/tasks/1", browserOrigin, "1", 401},
 		{"task update requires marker", "PATCH", "/plan/tasks/1", browserOrigin, "", 403},
 		{"health without origin or database", "GET", "/health", "", "", 503},
@@ -163,6 +164,10 @@ func testBrowserAccountSessions(t *testing.T, apiOrigin, frontendOrigin string, 
 	}
 	request("GET", "/me", "", 200)
 	request("GET", "/overview", "", 200)
+	emptyPlan := decode[model.Plan](t, request("GET", "/plan", "", 200))
+	if emptyPlan.Goal != nil || len(emptyPlan.Tasks) != 0 {
+		t.Fatalf("expected an empty browser plan before creating a goal: %+v", emptyPlan)
+	}
 	request("GET", "/goal", "", 404)
 	request("PUT", "/goal", goalBody("frontend"), 200)
 	request("GET", "/goal", "", 200)
@@ -178,6 +183,10 @@ func testBrowserAccountSessions(t *testing.T, apiOrigin, frontendOrigin string, 
 	overview = decode[model.Overview](t, request("GET", "/overview", "", 200))
 	if overview.Plan.CompletedTasks != 1 {
 		t.Fatalf("browser overview reports %d completed tasks, want 1", overview.Plan.CompletedTasks)
+	}
+	plan := decode[model.Plan](t, request("GET", "/plan", "", 200))
+	if plan.Goal == nil || len(plan.Topics) == 0 || len(plan.Tasks) == 0 || plan.CompletedTasks != 1 {
+		t.Fatalf("browser plan did not reflect the saved goal and completed task: %+v", plan)
 	}
 	request("GET", "/interview-sessions/latest", "", 404)
 	request("POST", "/interview-sessions", `{"count":6}`, 400)

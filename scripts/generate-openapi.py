@@ -219,7 +219,7 @@ set_cookie = {'Set-Cookie': {
     'schema': string(),
 }}
 paths['/api/browser/health'] = {'get': dict(paths['/health']['get'], operationId='healthBrowser')}
-for path in ('/auth/register', '/auth/login', '/auth/session', '/me', '/overview', '/goal', '/plan/tasks/{id}',
+for path in ('/auth/register', '/auth/login', '/auth/session', '/me', '/overview', '/goal', '/plan', '/plan/tasks/{id}',
              '/practice-sessions', '/practice-sessions/{id}', '/questions/{id}/check',
              '/interview-sessions', '/interview-sessions/latest', '/interview-sessions/{id}',
              '/interview-sessions/{id}/answers', '/study-sessions', '/study-sessions/{id}',

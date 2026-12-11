@@ -136,6 +136,7 @@ Dockerfile можно использовать отдельно с уже раб
 | `GET /me` | Восстанавливает пользователя при загрузке приложения. Возвращает 401 без действующей сессии |
 | `DELETE /auth/session` | Отзывает сессию и очищает cookie. Возвращает 204 и при повторном выходе |
 | `GET /overview`, `GET /goal`, `PUT /goal` | Обзор и цель |
+| `GET /plan` | Темы, все задания, задания на сегодня и процент выполнения |
 | `PATCH /plan/tasks/{id}` | Сохраняет отметку о выполнении задания из обзора. Принимает `completed` со значением `true` или `false` |
 | `POST /practice-sessions`, `GET /practice-sessions/{id}`, `POST /questions/{id}/check` | Запуск тренировки, получение состояния и проверка ответа |
 | `POST /interview-sessions`, `GET /interview-sessions/latest`, `GET /interview-sessions/{id}`, `POST /interview-sessions/{id}/answers` | Запуск, восстановление и ответы интервью |
