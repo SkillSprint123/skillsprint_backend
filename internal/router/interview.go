@@ -11,4 +11,5 @@ func registerInterviewRoutes(api gin.IRouter, h *handler.Handler) {
 	api.GET("/interview-sessions/latest", h.GetLatestInterview)
 	api.GET("/interview-sessions/:id", h.GetInterview)
 	api.POST("/interview-sessions/:id/answers", h.AnswerInterview)
+	api.PUT("/interview-sessions/:id/plan-topics/:question_id", h.SaveInterviewReviewTask)
 }

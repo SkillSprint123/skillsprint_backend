@@ -29,7 +29,7 @@ ON CONFLICT(user_id)
 
 	DeleteOtherRoleTasks = `
 DELETE FROM plan_tasks
-WHERE user_id = $1 AND task_key NOT LIKE $2
+WHERE user_id = $1 AND task_key NOT LIKE $2 AND NOT (` + isReviewTask + `)
 `
 
 	InsertPlanTask = `

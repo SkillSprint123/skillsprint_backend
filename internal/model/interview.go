@@ -7,14 +7,30 @@ type InterviewTask struct {
 	Title string `json:"title"`
 }
 
+type DocumentationSource struct {
+	Title     string `json:"title"`
+	Publisher string `json:"publisher"`
+	URL       string `json:"url"`
+}
+
+type InterviewReview struct {
+	Verdict     string                `json:"verdict"`
+	Topic       string                `json:"topic"`
+	Explanation string                `json:"explanation"`
+	Code        string                `json:"code"`
+	Sources     []DocumentationSource `json:"sources"`
+}
+
 type InterviewQuestion struct {
-	ID         int64      `json:"id"`
-	Position   int        `json:"position"`
-	Text       string     `json:"text"`
-	Answer     *string    `json:"answer"`
-	Feedback   *string    `json:"feedback"`
-	Score      *int       `json:"score"`
-	AnsweredAt *time.Time `json:"answered_at"`
+	ID         int64            `json:"id"`
+	Position   int              `json:"position"`
+	Text       string           `json:"text"`
+	Answer     *string          `json:"answer"`
+	Feedback   *string          `json:"feedback"`
+	Score      *int             `json:"score"`
+	AnsweredAt *time.Time       `json:"answered_at"`
+	Review     *InterviewReview `json:"review,omitempty"`
+	PlanTaskID *int64           `json:"plan_task_id,omitempty"`
 }
 
 type InterviewSession struct {

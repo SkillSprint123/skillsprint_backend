@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"skillsprint_back/internal/model"
@@ -24,7 +25,7 @@ func (s Store) Plan(ctx context.Context, u model.User) (model.Plan, error) {
 	today := time.Now().In(model.Location(u)).Format("2006-01-02")
 	for rows.Next() {
 		var t model.PlanTask
-		if err = rows.Scan(&t.ID, &t.Topic, &t.Title, &t.Kind, &t.EstimatedMinutes, &t.ScheduledDate, &t.Completed, &t.CompletedAt); err != nil {
+		if err = rows.Scan(&t.ID, &t.Topic, &t.Title, &t.Kind, &t.EstimatedMinutes, &t.ScheduledDate, &t.Completed, &t.CompletedAt, &t.FromReview); err != nil {
 			return p, err
 		}
 		p.Tasks = append(p.Tasks, t)
@@ -61,7 +62,19 @@ func (s Store) SetTaskCompleted(ctx context.Context, u model.User, id int64, com
 	var t model.PlanTask
 	err := s.DB.QueryRowContext(ctx, query.SetTaskCompleted, id, u.ID, completed).Scan(
 		&t.ID, &t.Topic, &t.Title, &t.Kind, &t.EstimatedMinutes,
-		&t.ScheduledDate, &t.Completed, &t.CompletedAt,
+		&t.ScheduledDate, &t.Completed, &t.CompletedAt, &t.FromReview,
 	)
 	return t, normalizeError(err)
+}
+
+func reviewTaskKey(topic string) string {
+	// Preserve the namespace of existing interview tasks so both reviews deduplicate against them.
+	return query.ReviewTaskPrefix + strings.ToLower(strings.Join(strings.Fields(topic), " "))
+}
+
+func (s Store) saveReviewTask(ctx context.Context, u model.User, topic string) (int64, error) {
+	var taskID int64
+	today := time.Now().In(model.Location(u)).Format("2006-01-02")
+	err := s.DB.QueryRowContext(ctx, query.SaveReviewTask, u.ID, reviewTaskKey(topic), topic, today).Scan(&taskID)
+	return taskID, normalizeError(err)
 }

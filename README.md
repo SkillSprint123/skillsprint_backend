@@ -227,6 +227,8 @@ docker compose --env-file .env.docker run --rm \
 | `GET /api/questions/answer-stats` | Два счётчика попыток текущего пользователя |
 | `POST /api/practice-sessions` | Начать тренировку |
 | `GET /api/practice-sessions/{id}` | Восстановить тренировку и её результат |
+| `POST /api/practice-sessions/{id}/answers` | Проверить набор вариантов AI-вопроса |
+| `PUT /api/practice-sessions/{id}/plan-topics/{question_id}` | Сохранить тему из неверного ответа на повторение |
 | `POST /api/interview-sessions` | Начать интервью по сохранённой цели |
 | `GET /api/interview-sessions/latest` | Последнее начатое интервью текущего пользователя; 404, если интервью ещё не было |
 | `GET /api/interview-sessions/{id}` | Получить интервью и оценки |
@@ -383,12 +385,20 @@ docker compose --env-file .env.docker up -d --build --wait
 {"question_id": 1, "answer": "Моё объяснение с примером"}
 ```
 
-Ответ API содержит обновлённую сессию. В `gigachat` у принятого ответа
-появляются `questions[].feedback` с разбором и `questions[].score` с целой
-оценкой от 0 до 100. После последнего ответа API возвращает `status: "completed"`,
-`current_position: 0` и среднюю оценку в `average_score`. В `demo` оценки
-`score` и `average_score` равны `null`.
+Ответ API содержит обновлённую сессию. В `gigachat` принятый ответ получает
+`feedback` с причиной вердикта и `review` с вердиктом, темой, объяснением,
+необязательным примером кода и ссылками. Сервер сопоставляет вопрос со своим
+каталогом документации, передаёт модели короткие справки и подставляет URL
+по выбранным ID. Когда источников нет, `review.sources` пуст. В `demo` для
+вопросов с материалом из каталога доступна самопроверка с вердиктом `ungraded`.
+Для оценённых ответов `score` содержит целое число от 0 до 100. После последнего
+ответа API возвращает `status: "completed"`, `current_position: 0` и среднее
+по оценённым ответам в `average_score`.
 [Генерация ответов GigaChat](https://developers.sber.ru/docs/ru/gigachat/api/reference/rest/post-chat)
+
+`PUT /api/interview-sessions/{id}/plan-topics/{question_id}` добавляет тему из
+сохранённого разбора в план на сегодня и возвращает `plan_task_id`. Повтор
+возвращает тот же ID, включая случаи, когда тема уже отмечена выполненной.
 
 Допустимо до 10 000 символов после удаления крайних пробелов. Точный повтор
 принятого ответа возвращает состояние сессии без нового вызова провайдера.

@@ -8,7 +8,7 @@ SELECT pg_advisory_xact_lock(736534121)
 	findDemoQuestion = `
 SELECT id
 FROM questions
-WHERE topic = $1 AND text = $2
+WHERE practice_session_id IS NULL AND topic = $1 AND text = $2
 ORDER BY id LIMIT 1
 `
 

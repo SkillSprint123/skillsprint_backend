@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"strings"
 
 	"skillsprint_back/internal/interview"
 	"skillsprint_back/internal/model"
@@ -84,8 +86,14 @@ func (s Store) readInterview(ctx context.Context, statement string, args ...any)
 	totalScore, scored := 0, 0
 	for rows.Next() {
 		var q model.InterviewQuestion
-		if err = rows.Scan(&q.ID, &q.Position, &q.Text, &q.Answer, &q.Feedback, &q.Score, &q.AnsweredAt); err != nil {
+		var review []byte
+		if err = rows.Scan(&q.ID, &q.Position, &q.Text, &q.Answer, &q.Feedback, &q.Score, &q.AnsweredAt, &review, &q.PlanTaskID); err != nil {
 			return p, err
+		}
+		if review != nil {
+			if err = json.Unmarshal(review, &q.Review); err != nil {
+				return p, err
+			}
 		}
 		p.TotalQuestions++
 		if q.Answer != nil {
@@ -156,7 +164,19 @@ func (s Store) AnswerInterview(ctx context.Context, u model.User, id, qid int64,
 	if err != nil {
 		return model.InterviewSession{}, err
 	}
-	_, err = tx.ExecContext(ctx, query.SaveInterviewAnswer, qid, answer, evaluation.Feedback, evaluation.Score)
+	var review []byte
+	var reviewKey *string
+	if evaluation.Review != nil {
+		review, err = json.Marshal(evaluation.Review)
+		if err != nil {
+			return model.InterviewSession{}, err
+		}
+		if topic := strings.TrimSpace(evaluation.Review.Topic); topic != "" {
+			key := reviewTaskKey(topic)
+			reviewKey = &key
+		}
+	}
+	_, err = tx.ExecContext(ctx, query.SaveInterviewAnswer, qid, answer, evaluation.Feedback, evaluation.Score, review, reviewKey)
 	if err != nil {
 		return model.InterviewSession{}, err
 	}
@@ -168,4 +188,12 @@ func (s Store) AnswerInterview(ctx context.Context, u model.User, id, qid int64,
 		return model.InterviewSession{}, err
 	}
 	return s.Interview(ctx, u, id)
+}
+
+func (s Store) SaveInterviewReviewTask(ctx context.Context, u model.User, sessionID, questionID int64) (int64, error) {
+	var topic string
+	if err := s.DB.QueryRowContext(ctx, query.GetInterviewReviewTopic, sessionID, u.ID, questionID).Scan(&topic); err != nil {
+		return 0, normalizeError(err)
+	}
+	return s.saveReviewTask(ctx, u, topic)
 }

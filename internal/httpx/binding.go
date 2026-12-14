@@ -23,7 +23,11 @@ func BindJSON[T any](c *gin.Context, dst *T) bool {
 }
 
 func PositiveID(c *gin.Context) (int64, bool) {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	return PositivePathID(c, "id")
+}
+
+func PositivePathID(c *gin.Context, name string) (int64, bool) {
+	id, err := strconv.ParseInt(c.Param(name), 10, 64)
 	if err != nil || id <= 0 {
 		Error(c, 400, "Invalid resource ID")
 		return 0, false

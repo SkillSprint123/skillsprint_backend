@@ -40,6 +40,17 @@ type generatedQuestions struct {
 	Questions []string `json:"questions"`
 }
 type evaluationInput struct {
-	Question string `json:"question"`
-	Answer   string `json:"answer"`
+	Question      string          `json:"question"`
+	Answer        string          `json:"answer"`
+	Documentation []documentation `json:"documentation"`
+}
+
+type generatedEvaluation struct {
+	Feedback    string   `json:"feedback"`
+	Score       *int     `json:"score"`
+	Verdict     string   `json:"verdict"`
+	Topic       string   `json:"topic"`
+	Explanation string   `json:"explanation"`
+	Code        string   `json:"code"`
+	SourceIDs   []string `json:"source_ids"`
 }

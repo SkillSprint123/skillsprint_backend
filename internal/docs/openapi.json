@@ -1450,6 +1450,16 @@
               }
             }
           },
+          "503": {
+            "description": "AI-провайдер недоступен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Истёк срок выполнения запроса",
             "content": {
@@ -1556,6 +1566,207 @@
         "parameters": [
           {
             "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "description": ""
+          }
+        ]
+      }
+    },
+    "/api/practice-sessions/{id}/answers": {
+      "post": {
+        "tags": [
+          "Practice"
+        ],
+        "operationId": "checkPracticeSelection",
+        "summary": "Проверить несколько вариантов AI-вопроса",
+        "description": "Вопросы проверяются по порядку. Повтор с тем же набором возвращает сохранённый результат. Другой набор для уже отвеченного вопроса даёт 409.",
+        "responses": {
+          "200": {
+            "description": "Успешно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeReview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректные параметры или JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Неверные учётные данные или истекла сессия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или принадлежит другому пользователю",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт состояния или повтор с другими данными",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Ошибка сервера",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Истёк срок выполнения запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "description": ""
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PracticeSelection"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/practice-sessions/{id}/plan-topics/{question_id}": {
+      "put": {
+        "tags": [
+          "Practice"
+        ],
+        "operationId": "savePracticeTopic",
+        "summary": "Добавить тему из ошибки в план",
+        "description": "Сохраняет тему из разбора своего AI-вопроса с неверным ответом. Повтор возвращает ID существующего задания.",
+        "responses": {
+          "200": {
+            "description": "Успешно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedReviewTopic"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректные параметры или JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Неверные учётные данные или истекла сессия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или принадлежит другому пользователю",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Ошибка сервера",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Истёк срок выполнения запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "description": ""
+          },
+          {
+            "name": "question_id",
             "in": "path",
             "required": true,
             "schema": {
@@ -1930,6 +2141,102 @@
             }
           }
         }
+      }
+    },
+    "/api/interview-sessions/{id}/plan-topics/{question_id}": {
+      "put": {
+        "tags": [
+          "Interview"
+        ],
+        "operationId": "saveInterviewTopic",
+        "summary": "Добавить тему из разбора в план",
+        "description": "Сохраняет тему из разбора отвеченного вопроса как задание на сегодня. Повтор возвращает ID существующего задания.",
+        "responses": {
+          "200": {
+            "description": "Успешно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedReviewTopic"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректные параметры или JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Неверные учётные данные или истекла сессия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или принадлежит другому пользователю",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Ошибка сервера",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Истёк срок выполнения запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "description": ""
+          },
+          {
+            "name": "question_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "description": ""
+          }
+        ]
       }
     },
     "/api/study-sessions": {
@@ -3313,6 +3620,16 @@
               }
             }
           },
+          "503": {
+            "description": "AI-провайдер недоступен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Истёк срок выполнения запроса",
             "content": {
@@ -3454,6 +3771,261 @@
               "type": "integer",
               "format": "int64",
               "minimum": 1
+            },
+            "description": ""
+          }
+        ],
+        "security": [
+          {
+            "browserSessionAuth": []
+          }
+        ]
+      }
+    },
+    "/api/browser/practice-sessions/{id}/answers": {
+      "post": {
+        "tags": [
+          "Practice"
+        ],
+        "operationId": "checkPracticeSelectionBrowser",
+        "summary": "Проверить несколько вариантов AI-вопроса",
+        "description": "Вопросы проверяются по порядку. Повтор с тем же набором возвращает сохранённый результат. Другой набор для уже отвеченного вопроса даёт 409.",
+        "responses": {
+          "200": {
+            "description": "Успешно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeReview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректные параметры или JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Неверные учётные данные или истекла сессия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или принадлежит другому пользователю",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт состояния или повтор с другими данными",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Ошибка сервера",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Истёк срок выполнения запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin отсутствует или не разрешён либо X-SkillSprint-Request не равен 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "description": ""
+          },
+          {
+            "name": "X-SkillSprint-Request",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": ""
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PracticeSelection"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "browserSessionAuth": []
+          }
+        ]
+      }
+    },
+    "/api/browser/practice-sessions/{id}/plan-topics/{question_id}": {
+      "put": {
+        "tags": [
+          "Practice"
+        ],
+        "operationId": "savePracticeTopicBrowser",
+        "summary": "Добавить тему из ошибки в план",
+        "description": "Сохраняет тему из разбора своего AI-вопроса с неверным ответом. Повтор возвращает ID существующего задания.",
+        "responses": {
+          "200": {
+            "description": "Успешно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedReviewTopic"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректные параметры или JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Неверные учётные данные или истекла сессия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или принадлежит другому пользователю",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Ошибка сервера",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Истёк срок выполнения запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin отсутствует или не разрешён либо X-SkillSprint-Request не равен 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "description": ""
+          },
+          {
+            "name": "question_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "description": ""
+          },
+          {
+            "name": "X-SkillSprint-Request",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
             },
             "description": ""
           }
@@ -4020,6 +4592,129 @@
             }
           }
         },
+        "security": [
+          {
+            "browserSessionAuth": []
+          }
+        ]
+      }
+    },
+    "/api/browser/interview-sessions/{id}/plan-topics/{question_id}": {
+      "put": {
+        "tags": [
+          "Interview"
+        ],
+        "operationId": "saveInterviewTopicBrowser",
+        "summary": "Добавить тему из разбора в план",
+        "description": "Сохраняет тему из разбора отвеченного вопроса как задание на сегодня. Повтор возвращает ID существующего задания.",
+        "responses": {
+          "200": {
+            "description": "Успешно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedReviewTopic"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректные параметры или JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Неверные учётные данные или истекла сессия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или принадлежит другому пользователю",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Ошибка сервера",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Истёк срок выполнения запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin отсутствует или не разрешён либо X-SkillSprint-Request не равен 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "description": ""
+          },
+          {
+            "name": "question_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "description": ""
+          },
+          {
+            "name": "X-SkillSprint-Request",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": ""
+          }
+        ],
         "security": [
           {
             "browserSessionAuth": []
@@ -4917,7 +5612,7 @@
           "completed_tasks",
           "progress_percent"
         ],
-        "description": "today включает сегодняшние задания и незавершённые просроченные задания. Без цели возвращаются пустые массивы и goal:null."
+        "description": "today включает сегодняшние задания и незавершённые просроченные задания. Без цели goal равна null, но задания на повторение могут присутствовать."
       },
       "TaskUpdate": {
         "type": "object",
@@ -4930,6 +5625,39 @@
           "completed"
         ],
         "additionalProperties": false
+      },
+      "SavedReviewTopic": {
+        "type": "object",
+        "properties": {
+          "plan_task_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "plan_task_id"
+        ]
+      },
+      "DocumentationSource": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "publisher": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "title",
+          "publisher",
+          "url"
+        ]
       },
       "PracticeStart": {
         "type": "object",
@@ -4949,10 +5677,111 @@
             "minimum": 1,
             "maximum": 20,
             "default": 3
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "bank",
+              "generated"
+            ]
           }
         },
         "required": [],
+        "additionalProperties": false,
+        "description": "В generated обязательны тема и уровень junior, middle или senior. Количество от 1 до 5. По умолчанию используется банк вопросов."
+      },
+      "PracticeSelection": {
+        "type": "object",
+        "properties": {
+          "question_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "option_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "minItems": 1,
+            "maxItems": 4,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "question_id",
+          "option_ids"
+        ],
         "additionalProperties": false
+      },
+      "PracticeOptionReview": {
+        "type": "object",
+        "properties": {
+          "option_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "is_correct": {
+            "type": "boolean"
+          },
+          "explanation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "option_id",
+          "selected",
+          "is_correct",
+          "explanation"
+        ]
+      },
+      "PracticeReview": {
+        "type": "object",
+        "properties": {
+          "is_correct": {
+            "type": "boolean"
+          },
+          "explanation": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PracticeOptionReview"
+            },
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "topic": {
+            "type": "string"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentationSource"
+            },
+            "maxItems": 3
+          },
+          "plan_task_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "is_correct",
+          "explanation",
+          "options",
+          "topic",
+          "sources"
+        ],
+        "description": "is_correct для вопроса означает, что выбранный набор точно совпал с правильным. Разбор варианта показывает, был ли он выбран и почему он верен или ошибочен."
       },
       "PracticeQuestion": {
         "type": "object",
@@ -4997,6 +5826,12 @@
           "is_correct": {
             "type": "boolean",
             "nullable": true
+          },
+          "multiple": {
+            "type": "boolean"
+          },
+          "review": {
+            "$ref": "#/components/schemas/PracticeReview"
           }
         },
         "required": [
@@ -5088,6 +5923,43 @@
         "required": [],
         "additionalProperties": false
       },
+      "InterviewReview": {
+        "type": "object",
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "correct",
+              "partial",
+              "incorrect",
+              "ungraded"
+            ]
+          },
+          "topic": {
+            "type": "string"
+          },
+          "explanation": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentationSource"
+            }
+          }
+        },
+        "required": [
+          "verdict",
+          "topic",
+          "explanation",
+          "code",
+          "sources"
+        ],
+        "description": "Источники взяты из каталога сервера. Пустой массив означает, что подтверждающий материал не подобран."
+      },
       "InterviewQuestion": {
         "type": "object",
         "properties": {
@@ -5121,6 +5993,14 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "review": {
+            "$ref": "#/components/schemas/InterviewReview"
+          },
+          "plan_task_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
           }
         },
         "required": [

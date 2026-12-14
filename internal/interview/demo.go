@@ -1,6 +1,10 @@
 package interview
 
-import "context"
+import (
+	"context"
+
+	"skillsprint_back/internal/model"
+)
 
 type Demo struct{}
 
@@ -35,9 +39,16 @@ func (Demo) Questions(_ context.Context, input QuestionRequest) ([]string, error
 	return questions[:input.Count], nil
 }
 
-func (Demo) Evaluate(_ context.Context, _, _ string) (Evaluation, error) {
-	return Evaluation{
+func (Demo) Evaluate(_ context.Context, question, _ string) (Evaluation, error) {
+	result := Evaluation{
 		Feedback: "Демо: ответ сохранён без AI-оценки. При самопроверке проверь определение, пример из практики и ограничения решения.",
-		Score:    nil,
-	}, nil
+	}
+	if docs := findDocumentation(question); len(docs) > 0 {
+		doc := docs[0]
+		result.Review = &model.InterviewReview{
+			Verdict: "ungraded", Topic: doc.Topic, Explanation: doc.Note,
+			Sources: []model.DocumentationSource{doc.source},
+		}
+	}
+	return result, nil
 }

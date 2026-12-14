@@ -11,6 +11,7 @@ type PlanTask struct {
 	ScheduledDate    string     `json:"scheduled_date"`
 	Completed        bool       `json:"completed"`
 	CompletedAt      *time.Time `json:"completed_at"`
+	FromReview       bool       `json:"from_review,omitempty"`
 }
 
 type PlanTopic struct {

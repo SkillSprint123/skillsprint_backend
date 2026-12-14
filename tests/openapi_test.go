@@ -191,7 +191,13 @@ func TestSwaggerMatchesRegisteredRoutes(t *testing.T) {
 		if !strings.HasPrefix(route.Path, "/api/") && route.Path != "/health" {
 			continue
 		}
-		path := strings.ReplaceAll(route.Path, ":id", "{id}")
+		parts := strings.Split(route.Path, "/")
+		for i, part := range parts {
+			if name, ok := strings.CutPrefix(part, ":"); ok {
+				parts[i] = "{" + name + "}"
+			}
+		}
+		path := strings.Join(parts, "/")
 		key := route.Method + " " + path
 		actual[key] = true
 		item, ok := paths[path]

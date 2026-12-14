@@ -9,6 +9,38 @@ type PracticeQuestion struct {
 	Answered         bool              `json:"answered"`
 	SelectedOptionID *int64            `json:"selected_option_id"`
 	IsCorrect        *bool             `json:"is_correct"`
+	Multiple         bool              `json:"multiple,omitempty"`
+	Review           *PracticeReview   `json:"review,omitempty"`
+}
+
+type PracticeReview struct {
+	IsCorrect   bool                   `json:"is_correct"`
+	Explanation string                 `json:"explanation"`
+	Options     []PracticeOptionReview `json:"options"`
+	Topic       string                 `json:"topic"`
+	Sources     []DocumentationSource  `json:"sources"`
+	PlanTaskID  *int64                 `json:"plan_task_id,omitempty"`
+}
+
+type PracticeOptionReview struct {
+	OptionID    int64  `json:"option_id"`
+	Selected    bool   `json:"selected"`
+	IsCorrect   bool   `json:"is_correct"`
+	Explanation string `json:"explanation"`
+}
+
+type GeneratedPracticeQuestion struct {
+	Text        string                    `json:"text"`
+	Explanation string                    `json:"explanation"`
+	ReviewTopic string                    `json:"review_topic"`
+	SourceIDs   []string                  `json:"source_ids"`
+	Options     []GeneratedPracticeOption `json:"options"`
+}
+
+type GeneratedPracticeOption struct {
+	Text        string `json:"text"`
+	Correct     *bool  `json:"is_correct"`
+	Explanation string `json:"explanation"`
 }
 
 type PracticeSession struct {

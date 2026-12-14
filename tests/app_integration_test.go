@@ -425,6 +425,56 @@ func TestInterviewProviderFailureIntegration(t *testing.T) {
 	}
 }
 
+func TestSaveInterviewReviewToPlanIntegration(t *testing.T) {
+	db := newTestDatabase(t)
+	a, b := setupApp(t, db, router.Config{})
+	a.request("PUT", "/api/goal", goalBody("frontend"), 200)
+	session := decode[model.InterviewSession](t, a.request("POST", "/api/interview-sessions", `{"count":1}`, 201))
+	qid := session.Questions[0].ID
+	path := fmt.Sprintf("/api/interview-sessions/%d", session.ID)
+	savePath := fmt.Sprintf("%s/plan-topics/%d", path, qid)
+	a.request("PUT", savePath, "", 404)
+	body := fmt.Sprintf(`{"question_id":%d,"answer":"Мой ответ"}`, qid)
+	session = decode[model.InterviewSession](t, a.request("POST", path+"/answers", body, 200))
+	answer := session.Questions[0]
+	if answer.Review == nil || answer.Score != nil || answer.Review.Verdict != "ungraded" ||
+		len(answer.Review.Sources) == 0 || answer.PlanTaskID != nil {
+		t.Fatalf("expected ungraded review with documentation: %+v", answer)
+	}
+
+	b.request("PUT", savePath, "", 404)
+	taskID := decode[struct {
+		ID int64 `json:"plan_task_id"`
+	}](t, a.request("PUT", savePath, "", 200)).ID
+	a.request("PATCH", fmt.Sprintf("/api/plan/tasks/%d", taskID), `{"completed":true}`, 200)
+
+	second := decode[model.InterviewSession](t, a.request("POST", "/api/interview-sessions", `{"count":1}`, 201))
+	secondQuestion := second.Questions[0].ID
+	secondPath := fmt.Sprintf("/api/interview-sessions/%d", second.ID)
+	a.request("POST", secondPath+"/answers", fmt.Sprintf(`{"question_id":%d,"answer":"Второй ответ"}`, secondQuestion), 200)
+	a.request("PUT", fmt.Sprintf("%s/plan-topics/%d", secondPath, secondQuestion), "", 200)
+	a.request("PUT", "/api/goal", goalBody("backend"), 200)
+
+	plan := decode[model.Plan](t, a.request("GET", "/api/plan", "", 200))
+	found := 0
+	for _, task := range plan.Tasks {
+		if task.Topic == answer.Review.Topic {
+			found++
+			if task.ID != taskID || !task.Completed {
+				t.Fatalf("saved task was replaced or reset: %+v", task)
+			}
+		}
+	}
+	if found != 1 {
+		t.Fatalf("expected exactly one saved task, got %d", found)
+	}
+	restored := decode[model.InterviewSession](t, a.request("GET", path, "", 200))
+	if saved := restored.Questions[0].PlanTaskID; saved == nil || *saved != taskID ||
+		!reflect.DeepEqual(restored.Questions[0].Review, answer.Review) {
+		t.Fatalf("expected restored review and its saved topic: %+v", restored.Questions[0])
+	}
+}
+
 func TestLegacySchemaUpgradeIntegration(t *testing.T) {
 	db := newTestDatabase(t)
 	// Recreate precisely the anonymous questions/options/attempts schema from

@@ -120,3 +120,20 @@ func (h *Handler) AnswerInterview(c *gin.Context) {
 	}
 	c.JSON(200, session)
 }
+
+func (h *Handler) SaveInterviewReviewTask(c *gin.Context) {
+	sessionID, ok := httpx.PositiveID(c)
+	if !ok {
+		return
+	}
+	questionID, ok := httpx.PositivePathID(c, "question_id")
+	if !ok {
+		return
+	}
+	taskID, err := h.Store.SaveInterviewReviewTask(c.Request.Context(), httpx.CurrentUser(c), sessionID, questionID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	c.JSON(200, dto.SavedReviewTopic{PlanTaskID: taskID})
+}

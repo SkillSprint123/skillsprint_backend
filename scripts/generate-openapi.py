@@ -71,27 +71,50 @@ obj('GoalInput', goal_input, additionalProperties=False,
 obj('Goal', dict(goal_input, updated_at=datetime, days_until_interview=integer()))
 obj('PlanTask', {'id': id_, 'topic': string(), 'title': string(), 'kind': string(enum=['theory', 'practice']),
                  'estimated_minutes': integer(minimum=1), 'scheduled_date': date, 'completed': bool_,
-                 'completed_at': nullable(datetime)})
+                 'completed_at': nullable(datetime),
+                 'from_review': dict(bool_, description='Задание добавлено из разбора интервью или тренажёра.')},
+    ['id', 'topic', 'title', 'kind', 'estimated_minutes', 'scheduled_date', 'completed', 'completed_at'])
 obj('PlanTopic', {'topic': string(), 'total_tasks': integer(), 'completed_tasks': integer(), 'progress_percent': num})
 obj('Plan', {'goal': nullable(ref('Goal')), 'topics': arr(ref('PlanTopic')), 'tasks': arr(ref('PlanTask')),
              'today': arr(ref('PlanTask')), 'total_tasks': integer(), 'completed_tasks': integer(),
              'progress_percent': num},
-    description='today включает сегодняшние задания и незавершённые просроченные задания. Без цели возвращаются пустые массивы и goal:null.')
+    description='today включает сегодняшние задания и незавершённые просроченные задания. Без цели goal равна null, но задания на повторение могут присутствовать.')
 obj('TaskUpdate', {'completed': bool_}, additionalProperties=False)
+obj('SavedReviewTopic', {'plan_task_id': id_})
+obj('DocumentationSource', {'title': string(), 'publisher': string(), 'url': string(format='uri')})
 obj('PracticeStart',
     {'topic': string(maxLength=100, example='JavaScript'), 'difficulty': string(maxLength=30, example='1'),
-     'count': integer(minimum=1, maximum=20, default=3)}, [], additionalProperties=False)
+     'count': integer(minimum=1, maximum=20, default=3), 'mode': string(enum=['bank', 'generated'])},
+    [], additionalProperties=False,
+    description='В generated обязательны тема и уровень junior, middle или senior. Количество от 1 до 5. По умолчанию используется банк вопросов.')
+obj('PracticeSelection', {'question_id': id_, 'option_ids': arr(id_, minItems=1, maxItems=4, uniqueItems=True)},
+    additionalProperties=False)
+obj('PracticeOptionReview',
+    {'option_id': id_, 'selected': bool_, 'is_correct': bool_, 'explanation': string()})
+obj('PracticeReview',
+    {'is_correct': bool_, 'explanation': string(), 'options': arr(ref('PracticeOptionReview'), minItems=4, maxItems=4),
+     'topic': string(), 'sources': arr(ref('DocumentationSource'), maxItems=3), 'plan_task_id': id_},
+    ['is_correct', 'explanation', 'options', 'topic', 'sources'],
+    description='is_correct для вопроса означает, что выбранный набор точно совпал с правильным. Разбор варианта показывает, был ли он выбран и почему он верен или ошибочен.')
 obj('PracticeQuestion',
     dict(schemas['Question']['properties'], position=integer(minimum=1), options=arr(ref('QuestionOption')),
-         answered=bool_, selected_option_id=nullable(id_), is_correct=nullable(bool_)))
+         answered=bool_, selected_option_id=nullable(id_), is_correct=nullable(bool_), multiple=bool_,
+         review=ref('PracticeReview')),
+    ['id', 'text', 'topic', 'difficulty', 'position', 'options', 'answered', 'selected_option_id', 'is_correct'])
 obj('PracticeSession', {'id': id_, 'status': status, 'started_at': datetime, 'completed_at': nullable(datetime),
                         'total_questions': integer(), 'answered_questions': integer(), 'correct_answers': integer(),
                         'current_position': integer(minimum=0), 'questions': arr(ref('PracticeQuestion'))},
     description='Вопросы идут по position; current_position=0 после завершения. Сначала выбираются вопросы с меньшим числом попыток. Если вопросов меньше count, возвращается доступное количество.')
 obj('InterviewStart', {'mode': mode, 'count': integer(minimum=1, maximum=5, default=3)}, [], additionalProperties=False)
+obj('InterviewReview', {
+    'verdict': string(enum=['correct', 'partial', 'incorrect', 'ungraded']),
+    'topic': string(), 'explanation': string(), 'code': string(), 'sources': arr(ref('DocumentationSource'))},
+    description='Источники взяты из каталога сервера. Пустой массив означает, что подтверждающий материал не подобран.')
 obj('InterviewQuestion', {'id': id_, 'position': integer(minimum=1), 'text': string(), 'answer': nullable(string()),
                           'feedback': nullable(string()), 'score': nullable(integer(minimum=0, maximum=100)),
-                          'answered_at': nullable(datetime)})
+                          'answered_at': nullable(datetime), 'review': ref('InterviewReview'),
+                          'plan_task_id': id_},
+    ['id', 'position', 'text', 'answer', 'feedback', 'score', 'answered_at'])
 obj('InterviewSession',
     {'id': id_, 'role': role, 'current_level': level, 'target_level': level, 'mode': mode, 'status': status,
      'started_at': datetime, 'completed_at': nullable(datetime), 'total_questions': integer(minimum=1, maximum=5),
@@ -184,9 +207,16 @@ op('/api/plan', 'get', 'Plan', 'getPlan', 'План, темы и задания 
 op('/api/plan/tasks/{id}', 'patch', 'Plan', 'updateTask', 'Изменить отметку выполнения задания', ref('PlanTask'),
    body='TaskUpdate')
 op('/api/practice-sessions', 'post', 'Practice', 'startPractice', 'Начать тренировку', ref('PracticeSession'),
-   body='PracticeStart', status_code=201)
+   body='PracticeStart', status_code=201, errors=(400, 401, 404, 409, 500, 503, 504))
 op('/api/practice-sessions/{id}', 'get', 'Practice', 'getPractice', 'Восстановить тренировку и её результат',
    ref('PracticeSession'))
+op('/api/practice-sessions/{id}/answers', 'post', 'Practice', 'checkPracticeSelection',
+   'Проверить несколько вариантов AI-вопроса', ref('PracticeReview'), body='PracticeSelection',
+   description='Вопросы проверяются по порядку. Повтор с тем же набором возвращает сохранённый результат. Другой набор для уже отвеченного вопроса даёт 409.')
+op('/api/practice-sessions/{id}/plan-topics/{question_id}', 'put', 'Practice', 'savePracticeTopic',
+   'Добавить тему из ошибки в план', ref('SavedReviewTopic'),
+   params=[param('question_id', id_, 'path', True)], errors=(400, 401, 404, 500, 504),
+   description='Сохраняет тему из разбора своего AI-вопроса с неверным ответом. Повтор возвращает ID существующего задания.')
 op('/api/interview-sessions', 'post', 'Interview', 'startInterview', 'Начать интервью по сохранённой цели',
    ref('InterviewSession'), body='InterviewStart', status_code=201, errors=(400, 401, 409, 500, 503, 504),
    description='Поле count задаёт количество вопросов от 1 до 5. Тело {} запускает интервью на 3 вопроса, а {"count":5} — на 5. По умолчанию используется INTERVIEW_MODE сервера (demo, если не задан). Для gigachat необходим настроенный серверный ключ. В режиме gigachat учитываются выполненные задания пользователя по текущей роли. При отсутствии цели возвращается 409.')
@@ -199,6 +229,10 @@ op('/api/interview-sessions/{id}/answers', 'post', 'Interview', 'answerInterview
    'Ответить на текущий вопрос интервью', ref('InterviewSession'), body='InterviewAnswer',
    errors=(400, 401, 404, 409, 500, 503, 504),
    description='Строго по порядку. Точный повтор ответа возвращает текущее состояние; замена уже принятого ответа — 409. Ошибка провайдера не сохраняет ответ и не продвигает сессию.')
+op('/api/interview-sessions/{id}/plan-topics/{question_id}', 'put', 'Interview', 'saveInterviewTopic',
+   'Добавить тему из разбора в план', ref('SavedReviewTopic'),
+   params=[param('question_id', id_, 'path', True)], errors=(400, 401, 404, 500, 504),
+   description='Сохраняет тему из разбора отвеченного вопроса как задание на сегодня. Повтор возвращает ID существующего задания.')
 op('/api/study-sessions', 'post', 'Activity', 'startStudy', 'Начать учёт активного времени', ref('StudySession'),
    body='StudyStart', status_code=201)
 op('/api/study-sessions/{id}', 'patch', 'Activity', 'reportStudy', 'Добавить активные секунды или завершить учёт',
@@ -220,9 +254,11 @@ set_cookie = {'Set-Cookie': {
 }}
 paths['/api/browser/health'] = {'get': dict(paths['/health']['get'], operationId='healthBrowser')}
 for path in ('/auth/register', '/auth/login', '/auth/session', '/me', '/overview', '/goal', '/plan', '/plan/tasks/{id}',
-             '/practice-sessions', '/practice-sessions/{id}', '/questions/{id}/check',
+             '/practice-sessions', '/practice-sessions/{id}', '/practice-sessions/{id}/answers',
+             '/practice-sessions/{id}/plan-topics/{question_id}', '/questions/{id}/check',
              '/interview-sessions', '/interview-sessions/latest', '/interview-sessions/{id}',
-             '/interview-sessions/{id}/answers', '/study-sessions', '/study-sessions/{id}',
+             '/interview-sessions/{id}/answers', '/interview-sessions/{id}/plan-topics/{question_id}',
+             '/study-sessions', '/study-sessions/{id}',
              '/progress'):
     browser_path = '/api/browser' + path
     operations = deepcopy(paths['/api' + path])

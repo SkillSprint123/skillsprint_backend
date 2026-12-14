@@ -93,11 +93,11 @@ func NewGigaChat(c GigaChatConfig) (*GigaChat, error) {
 	return &GigaChat{config: c, client: client, structuredOutput: structuredOutput}, nil
 }
 
-func (g *GigaChat) complete(ctx context.Context, system, user, schema string, target any) error {
+func (g *GigaChat) complete(ctx context.Context, system, user, schema string, maxTokens int, target any) error {
 	request := completionRequest{
 		Model:       g.config.Model,
 		Temperature: 0.3,
-		MaxTokens:   1500,
+		MaxTokens:   maxTokens,
 		Messages: []chatMessage{
 			{Role: "system", Content: system},
 			{Role: "user", Content: user},
@@ -176,7 +176,7 @@ func (g *GigaChat) Questions(ctx context.Context, input QuestionRequest) ([]stri
 		input.CompletedTasks = make([]model.InterviewTask, 0)
 	}
 	user, _ := json.Marshal(input)
-	err := g.complete(ctx, fmt.Sprintf(questionPrompt, input.Count), string(user), fmt.Sprintf(questionSchema, input.Count), &result)
+	err := g.complete(ctx, fmt.Sprintf(questionPrompt, input.Count), string(user), fmt.Sprintf(questionSchema, input.Count), 1500, &result)
 	if err != nil {
 		return nil, err
 	}
@@ -197,15 +197,39 @@ func (g *GigaChat) Questions(ctx context.Context, input QuestionRequest) ([]stri
 }
 
 func (g *GigaChat) Evaluate(ctx context.Context, question, answer string) (Evaluation, error) {
-	var result Evaluation
-	user, _ := json.Marshal(evaluationInput{Question: question, Answer: answer})
-	err := g.complete(ctx, evaluationPrompt, string(user), evaluationSchema, &result)
+	var result generatedEvaluation
+	docs := findDocumentation(question)
+	user, _ := json.Marshal(evaluationInput{Question: question, Answer: answer, Documentation: docs})
+	err := g.complete(ctx, evaluationPrompt, string(user), evaluationSchema, 1500, &result)
 	if err != nil {
-		return result, err
+		return Evaluation{}, err
 	}
+	result.Feedback = strings.TrimSpace(result.Feedback)
+	result.Explanation = strings.TrimSpace(result.Explanation)
+	result.Topic = strings.Join(strings.Fields(result.Topic), " ")
+	result.Code = strings.TrimSpace(result.Code)
 	if result.Score == nil || *result.Score < 0 || *result.Score > 100 ||
-		strings.TrimSpace(result.Feedback) == "" || len([]rune(result.Feedback)) > 8000 {
-		return Evaluation{}, ErrUnavailable
+		result.Feedback == "" || len([]rune(result.Feedback)) > 600 ||
+		result.Explanation == "" || len([]rune(result.Explanation)) > 2200 ||
+		result.Topic == "" || len([]rune(result.Topic)) > 100 ||
+		len([]rune(result.Code)) > 1600 || result.SourceIDs == nil {
+		return Evaluation{}, fmt.Errorf("%w: invalid evaluation fields", ErrUnavailable)
 	}
-	return result, nil
+	switch result.Verdict {
+	case "correct", "partial", "incorrect":
+	case "ungraded":
+		result.Score = nil
+	default:
+		return Evaluation{}, fmt.Errorf("%w: invalid verdict", ErrUnavailable)
+	}
+
+	sources := documentationSources(selectDocumentation(docs, result.SourceIDs))
+	return Evaluation{
+		Feedback: result.Feedback,
+		Score:    result.Score,
+		Review: &model.InterviewReview{
+			Verdict: result.Verdict, Topic: result.Topic, Explanation: result.Explanation,
+			Code: result.Code, Sources: sources,
+		},
+	}, nil
 }

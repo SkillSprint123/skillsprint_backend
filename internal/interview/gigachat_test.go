@@ -64,17 +64,31 @@ func TestGigaChatOAuthRefreshAndStructuredEvaluation(t *testing.T) {
 		if calls == 1 {
 			return reply(401, map[string]string{"error": "expired"}), nil
 		}
-		return reply(200, completion("```json\n{\"feedback\":\"Хороший пример; уточни ограничения.\",\"score\":82}\n```")), nil
+		var input evaluationInput
+		if err := json.Unmarshal([]byte(payload.Messages[1].Content), &input); err != nil {
+			t.Fatal(err)
+		}
+		if len(input.Documentation) != 1 || input.Documentation[0].ID != "js-closures" ||
+			strings.Contains(payload.Messages[1].Content, "https://") {
+			t.Fatalf("unexpected documentation input: %s", payload.Messages[1].Content)
+		}
+		return reply(200, completion("```json\n"+`{
+			"feedback":"Уточни, где создаётся окружение.","score":82,"verdict":"partial",
+			"topic":"Замыкания в JavaScript","explanation":"Замыкание сохраняет доступ к окружению функции.",
+			"code":"", "source_ids":["js-closures","https://example.com/fake","js-closures","go-context"]
+		}`+"\n```")), nil
 	})}
 	provider, err := NewGigaChat(GigaChatConfig{Credentials: "secret", OAuthURL: "http://test/oauth", Client: client})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := provider.Evaluate(context.Background(), "question", "answer")
-	if err != nil || result.Score == nil || *result.Score != 82 {
+	result, err := provider.Evaluate(context.Background(), "Как работают замыкания?", "Здесь указан context")
+	if err != nil || result.Score == nil || *result.Score != 82 || result.Review == nil ||
+		result.Review.Verdict != "partial" || len(result.Review.Sources) != 1 ||
+		result.Review.Sources[0].URL != "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Closures" {
 		t.Fatalf("evaluation=%+v err=%v", result, err)
 	}
-	_, err = provider.Evaluate(context.Background(), "question", "answer")
+	_, err = provider.Evaluate(context.Background(), "Как работают замыкания?", "Отвечаю")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +127,10 @@ func TestGigaChatCloudRu(t *testing.T) {
 		case 1:
 			return reply(http.StatusOK, completion(`{"questions":["Что такое роутинг?","Как работает middleware?","Для чего нужен context?"]}`)), nil
 		case 2:
-			return reply(http.StatusOK, completion(`{"feedback":"Приведи пример","score":82}`)), nil
+			return reply(http.StatusOK, completion(`{
+				"feedback":"Приведи пример","score":82,"verdict":"partial","topic":"Роутинг",
+				"explanation":"Роутер выбирает обработчик по пути и методу.","code":"","source_ids":[]
+			}`)), nil
 		case 3:
 			return reply(http.StatusUnauthorized, nil), nil
 		default:

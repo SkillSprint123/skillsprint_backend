@@ -16,11 +16,16 @@ type QuestionRequest struct {
 }
 
 type Evaluation struct {
-	Feedback string `json:"feedback"`
-	Score    *int   `json:"score"`
+	Feedback string
+	Score    *int
+	Review   *model.InterviewReview
 }
 
 type Provider interface {
 	Questions(context.Context, QuestionRequest) ([]string, error)
 	Evaluate(context.Context, string, string) (Evaluation, error)
+}
+
+type PracticeGenerator interface {
+	GeneratePractice(context.Context, string, string, int) ([]model.GeneratedPracticeQuestion, error)
 }

@@ -38,10 +38,12 @@ LIMIT 1
 `
 
 	ListInterviewQuestions = `
-SELECT id, position, text, answer, feedback, score, answered_at
-FROM interview_questions
-WHERE session_id = $1
-ORDER BY position
+SELECT q.id, q.position, q.text, q.answer, q.feedback, q.score, q.answered_at, q.review, task.id
+FROM interview_questions q
+JOIN interview_sessions s ON s.id = q.session_id
+LEFT JOIN plan_tasks task ON task.user_id = s.user_id AND task.task_key = q.review_task_key
+WHERE q.session_id = $1
+ORDER BY q.position
 `
 
 	LockInterview = `
@@ -69,8 +71,18 @@ UPDATE interview_questions
     SET answer = $2,
     feedback = $3,
     score = $4,
+    review = $5,
+    review_task_key = $6,
     answered_at = NOW()
 WHERE id = $1
+`
+
+	GetInterviewReviewTopic = `
+SELECT q.review->>'topic'
+FROM interview_questions q
+JOIN interview_sessions s ON s.id = q.session_id
+WHERE s.id = $1 AND s.user_id = $2 AND q.id = $3
+    AND q.answer IS NOT NULL AND q.review_task_key IS NOT NULL
 `
 
 	CompleteInterview = `
