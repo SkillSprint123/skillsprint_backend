@@ -5526,6 +5526,10 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "from_review": {
+            "type": "boolean",
+            "description": "Задание добавлено из разбора интервью или тренажёра."
           }
         },
         "required": [
