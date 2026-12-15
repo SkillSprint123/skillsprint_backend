@@ -268,3 +268,57 @@ func TestGigaChatRejectsInvalidProviderOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestOAuthConnectionRetry(t *testing.T) {
+	for _, scenario := range []string{"recover", "timeout", "cancel", "unauthorized", "permanent"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			calls := 0
+			var previousID string
+			client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if id := r.Header.Get("RqUID"); id == previousID {
+					t.Fatal("missing or reused request ID")
+				} else {
+					previousID = id
+				}
+				switch scenario {
+				case "cancel":
+					cancel()
+				case "unauthorized":
+					return reply(401, nil), nil
+				case "permanent":
+					return nil, errors.New("private details")
+				case "recover":
+					if calls == 2 {
+						return reply(200, map[string]any{"access_token": "ok", "expires_at": time.Now().Add(time.Hour).UnixMilli()}), nil
+					}
+				}
+				return nil, context.DeadlineExceeded
+			})}
+			g, err := NewGigaChat(GigaChatConfig{Credentials: "secret", Client: client})
+			if err != nil {
+				t.Fatal(err)
+			}
+			token, err := g.accessToken(ctx)
+			wantCalls := 1
+			wantErr := ErrUnavailable
+			switch scenario {
+			case "recover":
+				wantCalls = 2
+				wantErr = nil
+				if token != "ok" {
+					t.Fatalf("missing token: %v", err)
+				}
+			case "timeout":
+				wantCalls = 2
+			case "cancel":
+				wantErr = context.Canceled
+			}
+			if calls != wantCalls || !errors.Is(err, wantErr) || strings.Contains(fmt.Sprint(err), "private details") {
+				t.Fatalf("calls=%d err=%v", calls, err)
+			}
+		})
+	}
+}
